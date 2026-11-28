@@ -454,18 +454,30 @@ def _select_btc_network_proxy(hashrate, difficulty, sources):
     """
     import math
 
-    if (hashrate and len(sources) == len(hashrate)
-            and all(value is not None and math.isfinite(float(value)) and float(value) > 0
-                    for value in hashrate)
-            and set(sources) == {"network_hashrate"}):
+    def complete_positive_series(values):
+        if not isinstance(values, (list, tuple)) or not values:
+            return False
+        try:
+            return all(
+                value is not None and math.isfinite(float(value)) and float(value) > 0
+                for value in values
+            )
+        except (TypeError, ValueError, OverflowError):
+            return False
+
+    live_source_aligned = (
+        isinstance(sources, (list, tuple))
+        and isinstance(hashrate, (list, tuple))
+        and len(sources) == len(hashrate)
+        and all(source == "network_hashrate" for source in sources)
+    )
+    if complete_positive_series(hashrate) and live_source_aligned:
         return list(hashrate), "network_hashrate"
 
-    if (difficulty and all(value is not None and math.isfinite(float(value)) and float(value) > 0
-                           for value in difficulty)):
+    if complete_positive_series(difficulty):
         return list(difficulty), "btc_difficulty_proxy"
 
-    if (hashrate and all(value is not None and math.isfinite(float(value)) and float(value) > 0
-                         for value in hashrate)):
+    if complete_positive_series(hashrate):
         return None, "non_live_hashrate_excluded"
     return None, "unavailable"
 
