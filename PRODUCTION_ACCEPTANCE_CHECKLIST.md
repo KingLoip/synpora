@@ -1,24 +1,27 @@
-# SYNPORA production acceptance checklist
+## Live release status — 2026-11-28
 
-This checklist is the release gate for the live Railway deployment. A green CI run proves the tested code path and build; it does not by itself prove delivery to a mailbox, long-term feed reliability, persistence after restart, or business-model accuracy.
+**Status: the live service is technically healthy; full forecast and business acceptance are not complete.** The current production deployment still runs main commit `63966cd6796c3f6d9fe410b590fc7fec4e3bb3e2` (Railway deployment `7d5bc66c-fed6-4259-bca6-bdc79462501e`, created 2026-11-22). The BTC provenance fix is on PR #94, branch `fix/btc-network-provenance-gating`, latest commit `7656b15fa360f1e59b0772e2939b87e0d02da00f`; it is not deployed. The PR's syntax/API, PostgreSQL integration, isolated recovery, browser/XSS, CodeQL, and economic-validation workflow checks completed successfully. The PR's live-production smoke job was skipped by design, and the independent review is still outstanding. Do not describe the PR as deployed or the skipped check as passed.
 
-## Live release status — 2026-10-28
+**Live production monitor:** the scheduled production monitor on 2026-11-28 passed. It confirmed release `1.3.3`, `mode=recommendation_only`, `hardware_write=false`, `autonomous_control=false`, PostgreSQL reachable/schema-ready, and fresh external hashprice, L40S and EUR/USD data. At that check, the collector was live with zero consecutive failures and its last successful collection was about two seconds old. The independent Railway fallback monitor also reported PASS at 2026-11-28 21:20 UTC, with live collector and market-data ages under two minutes. Public `/health`, homepage and `/ops` checks passed; probes for `.env` and `.git` paths returned 404. Railway recorded 1,735 HTTP requests in the last measured 24-hour window: 930 2xx, 805 4xx and 0 5xx. The 4xx traffic includes automated probes and must not be interpreted by itself as a compromise.
 
-**Status: production candidate; full business acceptance is not yet complete.** Read the exact live commit SHA and deployment ID from Railway's latest successful production deployment rather than hard-coding them in this checklist; the checklist itself changes on release. At the latest post-deploy verification, the application was online and Railway reported no active warnings, critical issues, recent failed deployments, or pending deployment work. The latest merged application changes passed the SYNPORA CI suite, browser smoke/XSS regression, isolated PostgreSQL recovery test, and CodeQL security analysis before deployment.
+**Market-data eligibility:** global market readiness is distinct from site-specific learning eligibility. The live monitor scanned 100 recent snapshots for global readiness, while the data-health report showed zero verified site-tariff-eligible snapshots and 500 excluded/invalid snapshots. The response explicitly states that no historical snapshot has a verified site-specific electricity tariff. Global feeds are live; site-specific tariff learning and owner-specific profitability remain unvalidated. Explicit constant-tariff backtests are allowed only when the assumption is stated; do not infer a tariff or silently treat one country's tariff as global.
 
-**Post-deploy smoke:** Railway request logs confirmed successful responses for `/health`, `/`, `/ops`, `/api/v1/system/release`, `/api/v1/system/production-readiness`, `/api/v1/market/data-health`, `/api/v1/system/collector-status`, `/verify-email`, and `/reset-password`. The unauthenticated `POST /api/v1/system/email-connection-test` returned 403 as required. Requests probing `.env` and `.git` paths returned 404. In the last measured 24-hour window before the latest deploy, Railway recorded 1,308 requests with 0 HTTP 5xx responses; a sample of 4xx requests consisted of common automated probes for `.env`, `.git`, WordPress, and legacy admin paths. Continue monitoring rather than treating 404 responses as evidence of a compromise.
+**Empirical forecast gate — BLOCKED:** the latest 2026-11-28 validation still does not satisfy the production forecast release gate. Genuine non-overlapping out-of-sample pairs were 14 at 1h, 2 at 6h, 0 at 24h and 0 at 72h, against a minimum of 100 at every horizon. The gate also requires at least 5% MAE skill over persistence and a positive lower bound of the 95% confidence interval; model fallbacks and negative/unavailable strategy skill remain blockers. The 72h data-volume projection estimates about 273 additional days at the current cadence as a lower bound, not a guarantee of passing. Do not create synthetic observations, duplicate daily values into intraday rows, weaken the thresholds, or label persistence fallbacks as validated forecasts.
 
-**Market-data status:** Global readiness and site-specific learning are separate. The latest detailed fallback-monitor log before the release reported `mode=recommendation_only`, `collector_quality=live`, `readiness=ready`, and market-data age under five minutes. The app's post-deploy `/api/v1/market/data-health` endpoint returned HTTP 200, but the response body was not independently inspected in this deployment check. A fresh generic readiness result is not proof of sustained provider reliability or site profitability. A verified site-specific electricity tariff has not been supplied, so site-tariff eligibility and owner-specific economics remain unvalidated.
+**Email:** production readiness currently reports the provider configuration as ready, but that is not proof of actual message delivery. A previous protected `POST /api/v1/system/email-connection-test` returned 403 on 2026-11-22, and no `/api/v1/system/email-delivery-test` request was recorded in the last seven days. The endpoints must remain admin-protected. No controlled mailbox receipt has been confirmed.
 
-**Business acceptance still open:** no end-to-end verification email has been confirmed received in a controlled mailbox, and production PostgreSQL persistence across a controlled application restart plus a production backup/restore drill have not been independently demonstrated. The isolated PostgreSQL recovery workflow passed in CI, but that is not evidence of a restore from the live production database. Do not mark SYNPORA fully production-ready until applicable gates below have evidence. Keep the product in recommendation-only mode.
+**Persistence and backup:** the isolated PostgreSQL recovery workflow passed on the PR branch. This does not prove a restore from the live production database. The Railway database/backup tools are not enabled for this account, so the production backup schedule and a live backup/restore drill could not be verified. Do not claim those gates are complete.
+
+Keep SYNPORA in recommendation-only mode until the empirical forecast gate and all applicable operational acceptance checks have evidence.
 
 ## Next operational action
 
-1. Observe repeated scheduled live-monitor runs and collector cycles, and investigate any L40S freshness regression without lowering provenance or age thresholds.
-2. Supply a verified site-specific electricity tariff for the farm to evaluate real profitability and site-specific learning; explicit constant-tariff backtests remain assumption-based.
-3. Complete an authorized end-to-end email-verification test to a controlled mailbox.
-4. Verify production persistence after a controlled application restart and test PostgreSQL backup/restore before relying on production data.
-
+1. Obtain the independent review for PR #94 and run a post-deploy live smoke check only after the reviewed code is safely released.
+2. Continue collecting genuine, provenance-verified observations and rerun the daily horizon validator; do not weaken thresholds or manufacture history.
+3. Complete one authorized end-to-end email delivery test to the preconfigured controlled mailbox using the protected admin endpoint from a trusted operator environment; never put the admin token in chat, commits or logs.
+4. Enable/verify a production PostgreSQL backup schedule and complete a controlled restore test when the Railway database tools are available.
+5. Supply a verified electricity tariff for each real farm/site before relying on site-specific profitability or learning.
+ 
 ## Safety invariants — must always pass
 
 - [ ] Release endpoint reports `mode: recommendation_only`.
@@ -49,12 +52,11 @@ This checklist is the release gate for the live Railway deployment. A green CI r
 
 ## Email — configuration is not delivery proof
 
-- [ ] Production readiness reports SMTP configured and email verification required.
-- [ ] Run the protected SMTP connection diagnostic using the admin token from a trusted operator environment; do not expose the token in browser history, logs or chat.
-- [ ] Confirm the diagnostic reports a successful secure connection/authentication and sends no message.
-- [ ] Separately perform one explicitly authorized end-to-end verification-email test to a controlled mailbox.
-- [ ] Confirm receipt, valid HTTPS link, successful one-time verification, expiration behavior, and that tokens are not logged or cached.
-- [ ] If the message is missing, check provider delivery events, spam/quarantine and sender-domain SPF/DKIM/DMARC. Do not treat a successful SMTP handshake as proof of inbox placement.
+- [ ] Production readiness reports `email_delivery_configured=true`, HTTPS public URL, and the required email-verification policy.
+- [ ] Run the protected `POST /api/v1/system/email-connection-test` diagnostic from a trusted operator environment; do not expose the admin token in browser history, logs or chat.
+- [ ] Understand the provider-specific behavior: Resend sends one harmless test message to the configured test recipient; SMTP performs a secure TLS/authentication handshake.
+- [ ] Separately confirm actual receipt in the controlled mailbox, the valid HTTPS verification link, successful one-time verification, expiration behavior, and that tokens are not logged or cached.
+- [ ] If the message is missing, check provider delivery events, spam/quarantine and sender-domain SPF/DKIM/DMARC. A configured API key or successful SMTP handshake is not proof of inbox placement.
 
 ## Persistence and user workflow
 
