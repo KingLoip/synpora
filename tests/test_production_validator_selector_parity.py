@@ -93,6 +93,30 @@ class ProductionValidatorSelectorParityTests(unittest.TestCase):
         self.assertEqual(self.production["_select_btc_network_proxy"](daily, [None, None, None], sources), expected)
         self.assertEqual(self.validator["_select_btc_network_proxy"](daily, [None, None, None], sources), expected)
 
+    def test_network_proxy_handles_malformed_external_values_without_raising(self):
+        cases = (
+            (["bad", 501.0], [90.0, 91.0], ["network_hashrate"] * 2,
+             ([90.0, 91.0], "btc_difficulty_proxy")),
+            ([500.0, 501.0], [90.0, 91.0], ["network_hashrate", []],
+             ([90.0, 91.0], "btc_difficulty_proxy")),
+            ([500.0, 501.0], ["nan", float("inf")],
+             ["mempool_daily_hashrate_history"] * 2,
+             (None, "non_live_hashrate_excluded")),
+            (["bad", None], ["nan", float("inf")],
+             ["mempool_daily_hashrate_history"] * 2,
+             (None, "unavailable")),
+        )
+        for hashrate, difficulty, sources, expected in cases:
+            with self.subTest(hashrate=hashrate, difficulty=difficulty, sources=sources):
+                self.assertEqual(
+                    self.production["_select_btc_network_proxy"](hashrate, difficulty, sources),
+                    expected,
+                )
+                self.assertEqual(
+                    self.validator["_select_btc_network_proxy"](hashrate, difficulty, sources),
+                    expected,
+                )
+
     def test_production_and_validator_select_same_gpu_candidates_at_each_horizon(self):
         for sample_steps in (1, 6, 12, 72, 288, 864):
             with self.subTest(sample_steps=sample_steps):
