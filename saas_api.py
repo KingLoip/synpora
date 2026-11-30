@@ -2612,8 +2612,15 @@ def install(app):
                     candidates["btc_price_trend_network_hold"]=network_hold
             actual=float(values[origin+sample_steps])
             for name in names:
-                if name in candidates:
-                    errors[name].append(abs(actual-candidates[name]))
+                # Keep every candidate's error vector aligned to identical OOS origins.
+                # Missing candidate values are a hard rejection, not a reason to
+                # shift subsequent errors against different persistence targets.
+                prediction=candidates.get(name)
+                errors[name].append(
+                    abs(actual-prediction)
+                    if prediction is not None and math.isfinite(float(prediction))
+                    else float("inf")
+                )
         count=len(errors["last_value"])
         split=int(count*0.75)
         if split<24 or count-split<8:
