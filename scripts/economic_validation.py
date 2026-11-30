@@ -715,8 +715,15 @@ def corrected_forecast_weights(values, sample_steps=1, interval_seconds=300.0, l
                 candidates["btc_price_trend_network_hold"] = network_hold
         actual = float(values[origin + sample_steps])
         for name in names:
-            if name in candidates:
-                errors[name].append(abs(actual - candidates[name]))
+            # Preserve origin alignment across candidates. A missing or invalid
+            # prediction disqualifies that candidate instead of shifting its
+            # error vector relative to the persistence baseline.
+            prediction = candidates.get(name)
+            errors[name].append(
+                abs(actual - prediction)
+                if prediction is not None and math.isfinite(float(prediction))
+                else float("inf")
+            )
     count = len(errors["last_value"])
     split = int(count * 0.75)
     if split < 24 or count - split < 8:
