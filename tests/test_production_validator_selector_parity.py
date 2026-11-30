@@ -127,6 +127,35 @@ class ProductionValidatorSelectorParityTests(unittest.TestCase):
             with self.subTest(sample_steps=sample_steps):
                 self.assert_selector_parity(sample_steps, exogenous=True)
 
+    def test_missing_structural_predictions_do_not_shift_candidate_error_origins(self):
+        sample_steps = 72
+        values, prices, network = self.fixture(7000, exogenous=True)
+        for namespace, selector_name in (
+            (self.production, "_adaptive_horizon_weights"),
+            (self.validator, "corrected_forecast_weights"),
+        ):
+            original = namespace["_btc_price_network_candidate"]
+            def intermittently_missing(hashprice_values, price_values, network_values,
+                                       origin, sample_steps, interval_seconds,
+                                       network_damping=0.25, _original=original):
+                if origin % 17 == 0:
+                    return None
+                return _original(hashprice_values, price_values, network_values,
+                                 origin, sample_steps, interval_seconds,
+                                 network_damping=network_damping)
+            namespace["_btc_price_network_candidate"] = intermittently_missing
+
+        production_weights = self.production["_adaptive_horizon_weights"](
+            values, sample_steps, 300.0, log_scale=True,
+            btc_price_values=prices, network_values=network)
+        validator_weights = self.validator["corrected_forecast_weights"](
+            values, sample_steps, 300.0, log_scale=True,
+            btc_price_values=prices, network_values=network)
+        self.assertEqual(production_weights, validator_weights)
+        self.assertEqual(production_weights["last_value"], 1.0)
+        self.assertEqual(production_weights.get("btc_price_network_structural", 0.0), 0.0)
+        self.assertEqual(production_weights.get("btc_price_trend_network_hold", 0.0), 0.0)
+
     def test_both_selectors_fail_closed_before_32_separated_origins_exist(self):
         sample_steps = 288
         stride = math.ceil(sample_steps / 8)
