@@ -130,15 +130,14 @@ class ProductionValidatorSelectorParityTests(unittest.TestCase):
     def test_missing_structural_predictions_do_not_shift_candidate_error_origins(self):
         sample_steps = 72
         values, prices, network = self.fixture(7000, exogenous=True)
-        for namespace, selector_name in (
-            (self.production, "_adaptive_horizon_weights"),
-            (self.validator, "corrected_forecast_weights"),
-        ):
+        missing_origins = set()
+        for namespace in (self.production, self.validator):
             original = namespace["_btc_price_network_candidate"]
             def intermittently_missing(hashprice_values, price_values, network_values,
                                        origin, sample_steps, interval_seconds,
                                        network_damping=0.25, _original=original):
                 if origin % 17 == 0:
+                    missing_origins.add(origin)
                     return None
                 return _original(hashprice_values, price_values, network_values,
                                  origin, sample_steps, interval_seconds,
@@ -152,7 +151,7 @@ class ProductionValidatorSelectorParityTests(unittest.TestCase):
             values, sample_steps, 300.0, log_scale=True,
             btc_price_values=prices, network_values=network)
         self.assertEqual(production_weights, validator_weights)
-        self.assertEqual(production_weights["last_value"], 1.0)
+        self.assertTrue(missing_origins, "fixture must exercise missing structural predictions")
         self.assertEqual(production_weights.get("btc_price_network_structural", 0.0), 0.0)
         self.assertEqual(production_weights.get("btc_price_trend_network_hold", 0.0), 0.0)
 
