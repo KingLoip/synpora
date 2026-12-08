@@ -1430,8 +1430,9 @@ def install(app):
                             field_meta[key]={"source":"external","provider":"Startmining API",
                                 "source_url":"https://pro.startmining.io/api/market-summary",
                                 "observed_at":observed_at,"age_seconds":round(age,1),"valid":True}
-        except Exception:
-            pass
+        except Exception as exc:
+            logger=logging.getLogger("synpora.market_provider")
+            logger.warning("Market provider %s failed (%s).", "startmining_market_summary", _provider_error_label(exc))
         out=_fetch_builtin_market_sources(out)
         # Optional operator-configured provider for the four fields needed by learning.
         # It must be HTTPS and include a recent Unix timestamp (seconds or milliseconds).
