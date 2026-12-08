@@ -31,19 +31,6 @@ jobs:
               import shutil
               shutil.copytree(root/name,name)
           PY
-      - name: Export packaged backend source for model-registry recovery
-        uses: actions/upload-artifact@v4
-        with:
-          name: synpora-packaged-backend-source
-          path: |
-            backend/**/*.py
-            backend/**/*.json
-            backend/**/*.yaml
-            backend/**/*.yml
-            backend/**/*.toml
-            backend/**/*.md
-          if-no-files-found: error
-          retention-days: 1
       - name: Overlay production backend
         run: |
           cp "$GITHUB_WORKSPACE/saas_api.py" backend/app/saas_api.py
