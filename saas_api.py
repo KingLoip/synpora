@@ -483,17 +483,16 @@ def _select_btc_network_proxy(hashrate, difficulty, sources):
 
 
 def _install_models_route_guard(app):
-    """Shadow the legacy packaged model route until its missing helpers are restored.
+    """Fail closed on both legacy model-registry endpoints until the registry is trusted.
 
-    The packaged main.py currently registers /api/v1/models with undefined
-    list_models/select_best symbols. This explicit 503 route is inserted ahead
-    of that legacy route, preventing an externally-triggerable NameError/500
-    while accurately reporting that the model registry is unavailable.
+    The packaged registry is process-local, unvalidated, non-persistent, and has
+    no tenant boundary. The legacy registration route also lacks authorization.
+    Neither endpoint may expose or mutate model state until a durable, validated
+    registry contract and tenant-safe authorization are implemented.
     """
     from fastapi import HTTPException
 
-    @app.get("/api/v1/models")
-    def models_registry_unavailable():
+    def unavailable():
         raise HTTPException(
             status_code=503,
             detail={
@@ -502,24 +501,41 @@ def _install_models_route_guard(app):
             },
         )
 
-    # FastAPI matches routes in order. Put this controlled response ahead of
-    # any older packaged route with the same path, including the broken one.
+    @app.get("/api/v1/models")
+    def models_registry_unavailable():
+        unavailable()
+
+    @app.post("/api/v1/models/register")
+    def models_registration_unavailable():
+        unavailable()
+
+    # FastAPI matches routes in order. Put each controlled response ahead of
+    # its legacy packaged route, including the unauthenticated registration route.
+    guarded_endpoints = {
+        models_registry_unavailable,
+        models_registration_unavailable,
+    }
     routes = list(app.router.routes)
     guarded = [
         route for route in routes
-        if getattr(route, "endpoint", None) is models_registry_unavailable
+        if getattr(route, "endpoint", None) in guarded_endpoints
     ]
     if guarded:
         remaining = [route for route in routes if route not in guarded]
-        index = next(
-            (i for i, route in enumerate(remaining)
-             if getattr(route, "path", None) == "/api/v1/models"),
-            len(remaining),
-        )
-        remaining[index:index] = guarded
+        for path in ("/api/v1/models", "/api/v1/models/register"):
+            path_guarded = [
+                route for route in guarded if getattr(route, "path", None) == path
+            ]
+            if not path_guarded:
+                continue
+            index = next(
+                (i for i, route in enumerate(remaining)
+                 if getattr(route, "path", None) == path),
+                len(remaining),
+            )
+            remaining[index:index] = path_guarded
         app.router.routes = remaining
     return app
-
 
 def install(app):
     from fastapi import BackgroundTasks, Header, HTTPException
