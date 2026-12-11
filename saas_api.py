@@ -1710,7 +1710,7 @@ def install(app):
                 gpu_platform_fee REAL, austria_spot_eur_kwh REAL
             )""")
             existing={row[1] for row in c.execute("PRAGMA table_info(market_snapshots)").fetchall()}
-            cols=["btc_price_usd","btc_hashprice_usd_ph_day","btc_difficulty","network_hashrate_eh","eur_usd","gpu_l40s_usd_hour","gpu_utilization","gpu_platform_fee","austria_spot_eur_kwh"]
+            cols=["btc_price_usd","btc_hashprice_usd_ph_day","btc_difficulty","network_hashrate_eh","eur_usd","gpu_l40s_usd_hour","gpu_l40s_power_kw","gpu_utilization","gpu_platform_fee","austria_spot_eur_kwh"]
             for col in cols:
                 if col not in existing:
                     try: c.execute(f"ALTER TABLE market_snapshots ADD COLUMN {col} REAL")
