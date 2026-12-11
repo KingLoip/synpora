@@ -7,6 +7,25 @@ DB_URL = os.getenv("DATABASE_URL","").strip() or os.getenv("POSTGRES_URL","").st
 JWT_SECRET = os.getenv("SYNPORA_JWT_SECRET","").strip()
 DB_PATH = os.getenv("SYNPORA_SQLITE_PATH","/tmp/synpora.db")
 _REQUEST_CONNECTIONS = contextvars.ContextVar("synpora_request_db_connections", default=None)
+# PostgreSQL schema migrations are process-stable. Run idempotent DDL once per
+# schema and configured database per worker, not on every API request. A failed
+# migration is never cached, so the next request can retry it.
+_POSTGRES_SCHEMA_READY = set()
+_POSTGRES_SCHEMA_LOCK = threading.Lock()
+
+def _ensure_postgres_schema_once(conn, schema_name, statements):
+    if not conn.is_postgres:
+        return False
+    schema_key=(DB_URL or "<configured-postgres>", str(schema_name))
+    if schema_key in _POSTGRES_SCHEMA_READY:
+        return True
+    with _POSTGRES_SCHEMA_LOCK:
+        if schema_key in _POSTGRES_SCHEMA_READY:
+            return True
+        for statement in statements:
+            conn.execute(statement)
+        _POSTGRES_SCHEMA_READY.add(schema_key)
+    return True
 
 
 def _provider_request_json(url, headers=None, timeout=5, attempts=3, data=None, method=None):
@@ -286,15 +305,17 @@ def _conn():
 def init_db():
     c=_conn()
     if c.is_postgres:
-        c.execute("""CREATE TABLE IF NOT EXISTS synpora_saas_users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,created_at DOUBLE PRECISION NOT NULL,email_verified BOOLEAN NOT NULL DEFAULT FALSE,token_version INTEGER NOT NULL DEFAULT 0)""")
-        c.execute("""ALTER TABLE synpora_saas_users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE""")
-        c.execute("""ALTER TABLE synpora_saas_users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0""")
-        c.execute("""CREATE TABLE IF NOT EXISTS synpora_saas_farms(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,name TEXT NOT NULL,created_at DOUBLE PRECISION NOT NULL)""")
-        c.execute("""CREATE TABLE IF NOT EXISTS synpora_saas_assets(id TEXT PRIMARY KEY,farm_id TEXT NOT NULL,name TEXT NOT NULL,kind TEXT NOT NULL,power_kw DOUBLE PRECISION DEFAULT 0,created_at DOUBLE PRECISION NOT NULL)""")
-        c.execute("""CREATE TABLE IF NOT EXISTS synpora_auth_tokens(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,token_hash TEXT UNIQUE NOT NULL,purpose TEXT NOT NULL,expires_at DOUBLE PRECISION NOT NULL,created_at DOUBLE PRECISION NOT NULL,consumed_at DOUBLE PRECISION)""")
-        c.execute("""CREATE TABLE IF NOT EXISTS synpora_auth_rate_limits(rate_key TEXT PRIMARY KEY,window_start DOUBLE PRECISION NOT NULL,failures INTEGER NOT NULL,locked_until DOUBLE PRECISION NOT NULL)""")
-        c.execute("CREATE INDEX IF NOT EXISTS idx_synpora_auth_rate_limits_window ON synpora_auth_rate_limits(window_start)")
-        c.execute("CREATE INDEX IF NOT EXISTS idx_synpora_auth_tokens_expiry ON synpora_auth_tokens(expires_at)")
+        _ensure_postgres_schema_once(c,"base",[
+            """CREATE TABLE IF NOT EXISTS synpora_saas_users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,created_at DOUBLE PRECISION NOT NULL,email_verified BOOLEAN NOT NULL DEFAULT FALSE,token_version INTEGER NOT NULL DEFAULT 0)""",
+            """ALTER TABLE synpora_saas_users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE""",
+            """ALTER TABLE synpora_saas_users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0""",
+            """CREATE TABLE IF NOT EXISTS synpora_saas_farms(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,name TEXT NOT NULL,created_at DOUBLE PRECISION NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS synpora_saas_assets(id TEXT PRIMARY KEY,farm_id TEXT NOT NULL,name TEXT NOT NULL,kind TEXT NOT NULL,power_kw DOUBLE PRECISION DEFAULT 0,created_at DOUBLE PRECISION NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS synpora_auth_tokens(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,token_hash TEXT UNIQUE NOT NULL,purpose TEXT NOT NULL,expires_at DOUBLE PRECISION NOT NULL,created_at DOUBLE PRECISION NOT NULL,consumed_at DOUBLE PRECISION)""",
+            """CREATE TABLE IF NOT EXISTS synpora_auth_rate_limits(rate_key TEXT PRIMARY KEY,window_start DOUBLE PRECISION NOT NULL,failures INTEGER NOT NULL,locked_until DOUBLE PRECISION NOT NULL)""",
+            "CREATE INDEX IF NOT EXISTS idx_synpora_auth_rate_limits_window ON synpora_auth_rate_limits(window_start)",
+            "CREATE INDEX IF NOT EXISTS idx_synpora_auth_tokens_expiry ON synpora_auth_tokens(expires_at)",
+        ])
     else:
         c.executescript("""CREATE TABLE IF NOT EXISTS synpora_saas_users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,created_at REAL NOT NULL,email_verified INTEGER NOT NULL DEFAULT 0,token_version INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS synpora_saas_farms(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,name TEXT NOT NULL,created_at REAL NOT NULL);
@@ -444,18 +465,55 @@ def _vastai_l40s_offers(api_key, get_json, post_json):
     return offers_from(raw)
 
 
-def _install_models_route_guard(app):
-    """Shadow the legacy packaged model route until its missing helpers are restored.
+def _select_btc_network_proxy(hashrate, difficulty, sources):
+    """Use only genuinely live hashrate for high-frequency BTC features.
 
-    The packaged main.py currently registers /api/v1/models with undefined
-    list_models/select_best symbols. This explicit 503 route is inserted ahead
-    of that legacy route, preventing an externally-triggerable NameError/500
-    while accurately reporting that the model registry is unavailable.
+    Daily backfilled Mempool buckets are useful historical context, but repeating
+    them across intraday snapshots creates false high-frequency observations.
+    Prefer a complete difficulty proxy when the hashrate series is backfilled or
+    mixed; otherwise disable the exogenous structural candidates.
+    """
+    import math
+
+    def complete_positive_series(values):
+        if not isinstance(values, (list, tuple)) or not values:
+            return False
+        try:
+            return all(
+                value is not None and math.isfinite(float(value)) and float(value) > 0
+                for value in values
+            )
+        except (TypeError, ValueError, OverflowError):
+            return False
+
+    live_source_aligned = (
+        isinstance(sources, (list, tuple))
+        and isinstance(hashrate, (list, tuple))
+        and len(sources) == len(hashrate)
+        and all(source == "network_hashrate" for source in sources)
+    )
+    if complete_positive_series(hashrate) and live_source_aligned:
+        return list(hashrate), "network_hashrate"
+
+    if complete_positive_series(difficulty):
+        return list(difficulty), "btc_difficulty_proxy"
+
+    if complete_positive_series(hashrate):
+        return None, "non_live_hashrate_excluded"
+    return None, "unavailable"
+
+
+def _install_models_route_guard(app):
+    """Fail closed on both legacy model-registry endpoints until the registry is trusted.
+
+    The packaged registry is process-local, unvalidated, non-persistent, and has
+    no tenant boundary. The legacy registration route also lacks authorization.
+    Neither endpoint may expose or mutate model state until a durable, validated
+    registry contract and tenant-safe authorization are implemented.
     """
     from fastapi import HTTPException
 
-    @app.get("/api/v1/models")
-    def models_registry_unavailable():
+    def unavailable():
         raise HTTPException(
             status_code=503,
             detail={
@@ -464,24 +522,41 @@ def _install_models_route_guard(app):
             },
         )
 
-    # FastAPI matches routes in order. Put this controlled response ahead of
-    # any older packaged route with the same path, including the broken one.
+    @app.get("/api/v1/models")
+    def models_registry_unavailable():
+        unavailable()
+
+    @app.post("/api/v1/models/register")
+    def models_registration_unavailable():
+        unavailable()
+
+    # FastAPI matches routes in order. Put each controlled response ahead of
+    # its legacy packaged route, including the unauthenticated registration route.
+    guarded_endpoints = {
+        models_registry_unavailable,
+        models_registration_unavailable,
+    }
     routes = list(app.router.routes)
     guarded = [
         route for route in routes
-        if getattr(route, "endpoint", None) is models_registry_unavailable
+        if getattr(route, "endpoint", None) in guarded_endpoints
     ]
     if guarded:
         remaining = [route for route in routes if route not in guarded]
-        index = next(
-            (i for i, route in enumerate(remaining)
-             if getattr(route, "path", None) == "/api/v1/models"),
-            len(remaining),
-        )
-        remaining[index:index] = guarded
+        for path in ("/api/v1/models", "/api/v1/models/register"):
+            path_guarded = [
+                route for route in guarded if getattr(route, "path", None) == path
+            ]
+            if not path_guarded:
+                continue
+            index = next(
+                (i for i, route in enumerate(remaining)
+                 if getattr(route, "path", None) == path),
+                len(remaining),
+            )
+            remaining[index:index] = path_guarded
         app.router.routes = remaining
     return app
-
 
 def install(app):
     from fastapi import BackgroundTasks, Header, HTTPException
@@ -1392,8 +1467,9 @@ def install(app):
                             field_meta[key]={"source":"external","provider":"Startmining API",
                                 "source_url":"https://pro.startmining.io/api/market-summary",
                                 "observed_at":observed_at,"age_seconds":round(age,1),"valid":True}
-        except Exception:
-            pass
+        except Exception as exc:
+            logger=logging.getLogger("synpora.market_provider")
+            logger.warning("Market provider %s failed (%s).", "startmining_market_summary", _provider_error_label(exc))
         out=_fetch_builtin_market_sources(out)
         # Optional operator-configured provider for the four fields needed by learning.
         # It must be HTTPS and include a recent Unix timestamp (seconds or milliseconds).
@@ -1613,19 +1689,17 @@ def install(app):
 
     def _ensure_market_table(c):
         if c.is_postgres:
-            c.execute("""CREATE TABLE IF NOT EXISTS market_snapshots(
+            statements=["""CREATE TABLE IF NOT EXISTS market_snapshots(
                 id TEXT PRIMARY KEY, ts DOUBLE PRECISION NOT NULL, payload TEXT NOT NULL,
                 btc_price_usd DOUBLE PRECISION, btc_hashprice_usd_ph_day DOUBLE PRECISION,
                 btc_difficulty DOUBLE PRECISION, network_hashrate_eh DOUBLE PRECISION,
                 eur_usd DOUBLE PRECISION, gpu_l40s_usd_hour DOUBLE PRECISION,
                 gpu_l40s_power_kw DOUBLE PRECISION, gpu_utilization DOUBLE PRECISION,
                 gpu_platform_fee DOUBLE PRECISION, austria_spot_eur_kwh DOUBLE PRECISION
-            )""")
-            # Safe to run on every startup/collection cycle and across concurrent replicas.
-            # PostgreSQL handles already-present columns without raising duplicate-column errors.
+            )"""]
             cols=["btc_price_usd","btc_hashprice_usd_ph_day","btc_difficulty","network_hashrate_eh","eur_usd","gpu_l40s_usd_hour","gpu_l40s_power_kw","gpu_utilization","gpu_platform_fee","austria_spot_eur_kwh"]
-            for col in cols:
-                c.execute(f"ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS {col} DOUBLE PRECISION")
+            statements.extend(f"ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS {col} DOUBLE PRECISION" for col in cols)
+            _ensure_postgres_schema_once(c,"market_snapshots",statements)
         else:
             c.execute("""CREATE TABLE IF NOT EXISTS market_snapshots(
                 id TEXT PRIMARY KEY, ts REAL NOT NULL, payload TEXT NOT NULL,
@@ -1692,14 +1766,23 @@ def install(app):
         return {"inserted":inserted,"requested":limit,"source":"Startmining price history"}
 
     def _ensure_learning_tables(c):
-        c.execute("CREATE TABLE IF NOT EXISTS decision_ledger(id TEXT PRIMARY KEY,farm_id TEXT NOT NULL,ts REAL NOT NULL,chosen TEXT NOT NULL,predicted_value REAL NOT NULL,confidence REAL NOT NULL,status TEXT NOT NULL,actual_value REAL,settled_at REAL,actual_best_value REAL,regret_eur_kwh REAL,energy_cost_eur_kwh REAL)")
-        for col in ("actual_best_value","regret_eur_kwh","energy_cost_eur_kwh"):
-            try:
-                c.execute(f"ALTER TABLE decision_ledger ADD COLUMN {col} REAL")
-            except Exception:
-                pass
-        try: c.commit()
-        except Exception: pass
+        if c.is_postgres:
+            statements=[
+                "CREATE TABLE IF NOT EXISTS decision_ledger(id TEXT PRIMARY KEY,farm_id TEXT NOT NULL,ts REAL NOT NULL,chosen TEXT NOT NULL,predicted_value REAL NOT NULL,confidence REAL NOT NULL,status TEXT NOT NULL,actual_value REAL,settled_at REAL,actual_best_value REAL,regret_eur_kwh REAL,energy_cost_eur_kwh REAL)",
+                "ALTER TABLE decision_ledger ADD COLUMN IF NOT EXISTS actual_best_value REAL",
+                "ALTER TABLE decision_ledger ADD COLUMN IF NOT EXISTS regret_eur_kwh REAL",
+                "ALTER TABLE decision_ledger ADD COLUMN IF NOT EXISTS energy_cost_eur_kwh REAL",
+            ]
+            _ensure_postgres_schema_once(c,"decision_ledger",statements)
+        else:
+            c.execute("CREATE TABLE IF NOT EXISTS decision_ledger(id TEXT PRIMARY KEY,farm_id TEXT NOT NULL,ts REAL NOT NULL,chosen TEXT NOT NULL,predicted_value REAL NOT NULL,confidence REAL NOT NULL,status TEXT NOT NULL,actual_value REAL,settled_at REAL,actual_best_value REAL,regret_eur_kwh REAL,energy_cost_eur_kwh REAL)")
+            for col in ("actual_best_value","regret_eur_kwh","energy_cost_eur_kwh"):
+                try:
+                    c.execute(f"ALTER TABLE decision_ledger ADD COLUMN {col} REAL")
+                except Exception:
+                    pass
+            try: c.commit()
+            except Exception: pass
 
 
     class RiskScenarioIn(BaseModel):
@@ -2574,8 +2657,15 @@ def install(app):
                     candidates["btc_price_trend_network_hold"]=network_hold
             actual=float(values[origin+sample_steps])
             for name in names:
-                if name in candidates:
-                    errors[name].append(abs(actual-candidates[name]))
+                # Keep every candidate's error vector aligned to identical OOS origins.
+                # Missing candidate values are a hard rejection, not a reason to
+                # shift subsequent errors against different persistence targets.
+                prediction=candidates.get(name)
+                errors[name].append(
+                    abs(actual-prediction)
+                    if prediction is not None and math.isfinite(float(prediction))
+                    else float("inf")
+                )
         count=len(errors["last_value"])
         split=int(count*0.75)
         if split<24 or count-split<8:
@@ -2623,20 +2713,8 @@ def install(app):
             hashrate=[r[5] for r in valid]
             difficulty=[r[6] for r in valid]
             hashrate_sources=[r[7] if len(r)>7 else "unavailable" for r in valid]
-            if hashrate and all(v is not None and float(v)>0 for v in hashrate):
-                network_values=hashrate
-                source_set=set(hashrate_sources)
-                if source_set=={"network_hashrate"}:
-                    network_source="network_hashrate"
-                elif source_set=={"mempool_daily_hashrate_history"}:
-                    network_source="mempool_daily_hashrate_history"
-                else:
-                    network_source="mixed_live_and_daily_hashrate_history"
-            elif difficulty and all(v is not None and float(v)>0 for v in difficulty):
-                # Difficulty is a slower protocol-adjusted proxy, not an observed
-                # high-frequency network-hashrate series. Keep its provenance explicit.
-                network_values=difficulty
-                network_source="btc_difficulty_proxy"
+            network_values,network_source=_select_btc_network_proxy(
+                hashrate,difficulty,hashrate_sources)
         model_values=[math.log(max(v,1e-12)) for v in y] if log_scale else y
         weights_by_horizon={}
         training_ready_by_horizon={}

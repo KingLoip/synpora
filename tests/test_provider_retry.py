@@ -112,6 +112,11 @@ class ProviderRetryTests(unittest.TestCase):
         self.assertEqual(_provider_error_label(error), "HTTP 429")
         self.assertNotIn("secret", _provider_error_label(error))
 
+    def test_error_label_reports_not_found_status_without_response_body(self):
+        error = HTTPError("https://provider.example/data", 404, "not found", {}, BytesIO(b"provider details"))
+        self.assertEqual(_provider_error_label(error), "HTTP 404")
+        self.assertNotIn("provider details", _provider_error_label(error))
+
 
 if __name__ == "__main__":
     unittest.main()
