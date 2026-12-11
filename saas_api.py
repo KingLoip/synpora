@@ -7,10 +7,25 @@ DB_URL = os.getenv("DATABASE_URL","").strip() or os.getenv("POSTGRES_URL","").st
 JWT_SECRET = os.getenv("SYNPORA_JWT_SECRET","").strip()
 DB_PATH = os.getenv("SYNPORA_SQLITE_PATH","/tmp/synpora.db")
 _REQUEST_CONNECTIONS = contextvars.ContextVar("synpora_request_db_connections", default=None)
-# PostgreSQL base schema is process-stable. Run idempotent DDL once per configured
-# database per worker, not on every API request. A failed migration is retried.
-_POSTGRES_SCHEMA_READY_URL = None
+# PostgreSQL schema migrations are process-stable. Run idempotent DDL once per
+# schema and configured database per worker, not on every API request. A failed
+# migration is never cached, so the next request can retry it.
+_POSTGRES_SCHEMA_READY = set()
 _POSTGRES_SCHEMA_LOCK = threading.Lock()
+
+def _ensure_postgres_schema_once(conn, schema_name, statements):
+    if not conn.is_postgres:
+        return False
+    schema_key=(DB_URL or "<configured-postgres>", str(schema_name))
+    if schema_key in _POSTGRES_SCHEMA_READY:
+        return True
+    with _POSTGRES_SCHEMA_LOCK:
+        if schema_key in _POSTGRES_SCHEMA_READY:
+            return True
+        for statement in statements:
+            conn.execute(statement)
+        _POSTGRES_SCHEMA_READY.add(schema_key)
+    return True
 
 
 def _provider_request_json(url, headers=None, timeout=5, attempts=3, data=None, method=None):
@@ -290,21 +305,17 @@ def _conn():
 def init_db():
     c=_conn()
     if c.is_postgres:
-        global _POSTGRES_SCHEMA_READY_URL
-        schema_key=DB_URL or "<configured-postgres>"
-        if _POSTGRES_SCHEMA_READY_URL != schema_key:
-            with _POSTGRES_SCHEMA_LOCK:
-                if _POSTGRES_SCHEMA_READY_URL != schema_key:
-                    c.execute("""CREATE TABLE IF NOT EXISTS synpora_saas_users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,created_at DOUBLE PRECISION NOT NULL,email_verified BOOLEAN NOT NULL DEFAULT FALSE,token_version INTEGER NOT NULL DEFAULT 0)""")
-                    c.execute("""ALTER TABLE synpora_saas_users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE""")
-                    c.execute("""ALTER TABLE synpora_saas_users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0""")
-                    c.execute("""CREATE TABLE IF NOT EXISTS synpora_saas_farms(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,name TEXT NOT NULL,created_at DOUBLE PRECISION NOT NULL)""")
-                    c.execute("""CREATE TABLE IF NOT EXISTS synpora_saas_assets(id TEXT PRIMARY KEY,farm_id TEXT NOT NULL,name TEXT NOT NULL,kind TEXT NOT NULL,power_kw DOUBLE PRECISION DEFAULT 0,created_at DOUBLE PRECISION NOT NULL)""")
-                    c.execute("""CREATE TABLE IF NOT EXISTS synpora_auth_tokens(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,token_hash TEXT UNIQUE NOT NULL,purpose TEXT NOT NULL,expires_at DOUBLE PRECISION NOT NULL,created_at DOUBLE PRECISION NOT NULL,consumed_at DOUBLE PRECISION)""")
-                    c.execute("""CREATE TABLE IF NOT EXISTS synpora_auth_rate_limits(rate_key TEXT PRIMARY KEY,window_start DOUBLE PRECISION NOT NULL,failures INTEGER NOT NULL,locked_until DOUBLE PRECISION NOT NULL)""")
-                    c.execute("CREATE INDEX IF NOT EXISTS idx_synpora_auth_rate_limits_window ON synpora_auth_rate_limits(window_start)")
-                    c.execute("CREATE INDEX IF NOT EXISTS idx_synpora_auth_tokens_expiry ON synpora_auth_tokens(expires_at)")
-                    _POSTGRES_SCHEMA_READY_URL=schema_key
+        _ensure_postgres_schema_once(c,"base",[
+            """CREATE TABLE IF NOT EXISTS synpora_saas_users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,created_at DOUBLE PRECISION NOT NULL,email_verified BOOLEAN NOT NULL DEFAULT FALSE,token_version INTEGER NOT NULL DEFAULT 0)""",
+            """ALTER TABLE synpora_saas_users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE""",
+            """ALTER TABLE synpora_saas_users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0""",
+            """CREATE TABLE IF NOT EXISTS synpora_saas_farms(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,name TEXT NOT NULL,created_at DOUBLE PRECISION NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS synpora_saas_assets(id TEXT PRIMARY KEY,farm_id TEXT NOT NULL,name TEXT NOT NULL,kind TEXT NOT NULL,power_kw DOUBLE PRECISION DEFAULT 0,created_at DOUBLE PRECISION NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS synpora_auth_tokens(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,token_hash TEXT UNIQUE NOT NULL,purpose TEXT NOT NULL,expires_at DOUBLE PRECISION NOT NULL,created_at DOUBLE PRECISION NOT NULL,consumed_at DOUBLE PRECISION)""",
+            """CREATE TABLE IF NOT EXISTS synpora_auth_rate_limits(rate_key TEXT PRIMARY KEY,window_start DOUBLE PRECISION NOT NULL,failures INTEGER NOT NULL,locked_until DOUBLE PRECISION NOT NULL)""",
+            "CREATE INDEX IF NOT EXISTS idx_synpora_auth_rate_limits_window ON synpora_auth_rate_limits(window_start)",
+            "CREATE INDEX IF NOT EXISTS idx_synpora_auth_tokens_expiry ON synpora_auth_tokens(expires_at)",
+        ])
     else:
         c.executescript("""CREATE TABLE IF NOT EXISTS synpora_saas_users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,created_at REAL NOT NULL,email_verified INTEGER NOT NULL DEFAULT 0,token_version INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS synpora_saas_farms(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,name TEXT NOT NULL,created_at REAL NOT NULL);
@@ -1678,19 +1689,17 @@ def install(app):
 
     def _ensure_market_table(c):
         if c.is_postgres:
-            c.execute("""CREATE TABLE IF NOT EXISTS market_snapshots(
+            statements=["""CREATE TABLE IF NOT EXISTS market_snapshots(
                 id TEXT PRIMARY KEY, ts DOUBLE PRECISION NOT NULL, payload TEXT NOT NULL,
                 btc_price_usd DOUBLE PRECISION, btc_hashprice_usd_ph_day DOUBLE PRECISION,
                 btc_difficulty DOUBLE PRECISION, network_hashrate_eh DOUBLE PRECISION,
                 eur_usd DOUBLE PRECISION, gpu_l40s_usd_hour DOUBLE PRECISION,
                 gpu_l40s_power_kw DOUBLE PRECISION, gpu_utilization DOUBLE PRECISION,
                 gpu_platform_fee DOUBLE PRECISION, austria_spot_eur_kwh DOUBLE PRECISION
-            )""")
-            # Safe to run on every startup/collection cycle and across concurrent replicas.
-            # PostgreSQL handles already-present columns without raising duplicate-column errors.
+            )"""]
             cols=["btc_price_usd","btc_hashprice_usd_ph_day","btc_difficulty","network_hashrate_eh","eur_usd","gpu_l40s_usd_hour","gpu_l40s_power_kw","gpu_utilization","gpu_platform_fee","austria_spot_eur_kwh"]
-            for col in cols:
-                c.execute(f"ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS {col} DOUBLE PRECISION")
+            statements.extend(f"ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS {col} DOUBLE PRECISION" for col in cols)
+            _ensure_postgres_schema_once(c,"market_snapshots",statements)
         else:
             c.execute("""CREATE TABLE IF NOT EXISTS market_snapshots(
                 id TEXT PRIMARY KEY, ts REAL NOT NULL, payload TEXT NOT NULL,
@@ -1701,7 +1710,7 @@ def install(app):
                 gpu_platform_fee REAL, austria_spot_eur_kwh REAL
             )""")
             existing={row[1] for row in c.execute("PRAGMA table_info(market_snapshots)").fetchall()}
-            cols=["btc_price_usd","btc_hashprice_usd_ph_day","btc_difficulty","network_hashrate_eh","eur_usd","gpu_l40s_usd_hour","gpu_l40s_power_kw","gpu_utilization","gpu_platform_fee","austria_spot_eur_kwh"]
+            cols=["btc_price_usd","btc_hashprice_usd_ph_day","btc_difficulty","network_hashrate_eh","eur_usd","gpu_l40s_usd_hour","gpu_utilization","gpu_platform_fee","austria_spot_eur_kwh"]
             for col in cols:
                 if col not in existing:
                     try: c.execute(f"ALTER TABLE market_snapshots ADD COLUMN {col} REAL")
@@ -1757,14 +1766,23 @@ def install(app):
         return {"inserted":inserted,"requested":limit,"source":"Startmining price history"}
 
     def _ensure_learning_tables(c):
-        c.execute("CREATE TABLE IF NOT EXISTS decision_ledger(id TEXT PRIMARY KEY,farm_id TEXT NOT NULL,ts REAL NOT NULL,chosen TEXT NOT NULL,predicted_value REAL NOT NULL,confidence REAL NOT NULL,status TEXT NOT NULL,actual_value REAL,settled_at REAL,actual_best_value REAL,regret_eur_kwh REAL,energy_cost_eur_kwh REAL)")
-        for col in ("actual_best_value","regret_eur_kwh","energy_cost_eur_kwh"):
-            try:
-                c.execute(f"ALTER TABLE decision_ledger ADD COLUMN {col} REAL")
-            except Exception:
-                pass
-        try: c.commit()
-        except Exception: pass
+        if c.is_postgres:
+            statements=[
+                "CREATE TABLE IF NOT EXISTS decision_ledger(id TEXT PRIMARY KEY,farm_id TEXT NOT NULL,ts REAL NOT NULL,chosen TEXT NOT NULL,predicted_value REAL NOT NULL,confidence REAL NOT NULL,status TEXT NOT NULL,actual_value REAL,settled_at REAL,actual_best_value REAL,regret_eur_kwh REAL,energy_cost_eur_kwh REAL)",
+                "ALTER TABLE decision_ledger ADD COLUMN IF NOT EXISTS actual_best_value REAL",
+                "ALTER TABLE decision_ledger ADD COLUMN IF NOT EXISTS regret_eur_kwh REAL",
+                "ALTER TABLE decision_ledger ADD COLUMN IF NOT EXISTS energy_cost_eur_kwh REAL",
+            ]
+            _ensure_postgres_schema_once(c,"decision_ledger",statements)
+        else:
+            c.execute("CREATE TABLE IF NOT EXISTS decision_ledger(id TEXT PRIMARY KEY,farm_id TEXT NOT NULL,ts REAL NOT NULL,chosen TEXT NOT NULL,predicted_value REAL NOT NULL,confidence REAL NOT NULL,status TEXT NOT NULL,actual_value REAL,settled_at REAL,actual_best_value REAL,regret_eur_kwh REAL,energy_cost_eur_kwh REAL)")
+            for col in ("actual_best_value","regret_eur_kwh","energy_cost_eur_kwh"):
+                try:
+                    c.execute(f"ALTER TABLE decision_ledger ADD COLUMN {col} REAL")
+                except Exception:
+                    pass
+            try: c.commit()
+            except Exception: pass
 
 
     class RiskScenarioIn(BaseModel):
