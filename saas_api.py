@@ -7,6 +7,10 @@ DB_URL = os.getenv("DATABASE_URL","").strip() or os.getenv("POSTGRES_URL","").st
 JWT_SECRET = os.getenv("SYNPORA_JWT_SECRET","").strip()
 DB_PATH = os.getenv("SYNPORA_SQLITE_PATH","/tmp/synpora.db")
 _REQUEST_CONNECTIONS = contextvars.ContextVar("synpora_request_db_connections", default=None)
+# PostgreSQL base schema is process-stable. Run idempotent DDL once per configured
+# database per worker, not on every API request. A failed migration is retried.
+_POSTGRES_SCHEMA_READY_URL = None
+_POSTGRES_SCHEMA_LOCK = threading.Lock()
 
 
 def _provider_request_json(url, headers=None, timeout=5, attempts=3, data=None, method=None):
@@ -286,15 +290,21 @@ def _conn():
 def init_db():
     c=_conn()
     if c.is_postgres:
-        c.execute("""CREATE TABLE IF NOT EXISTS synpora_saas_users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,created_at DOUBLE PRECISION NOT NULL,email_verified BOOLEAN NOT NULL DEFAULT FALSE,token_version INTEGER NOT NULL DEFAULT 0)""")
-        c.execute("""ALTER TABLE synpora_saas_users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE""")
-        c.execute("""ALTER TABLE synpora_saas_users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0""")
-        c.execute("""CREATE TABLE IF NOT EXISTS synpora_saas_farms(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,name TEXT NOT NULL,created_at DOUBLE PRECISION NOT NULL)""")
-        c.execute("""CREATE TABLE IF NOT EXISTS synpora_saas_assets(id TEXT PRIMARY KEY,farm_id TEXT NOT NULL,name TEXT NOT NULL,kind TEXT NOT NULL,power_kw DOUBLE PRECISION DEFAULT 0,created_at DOUBLE PRECISION NOT NULL)""")
-        c.execute("""CREATE TABLE IF NOT EXISTS synpora_auth_tokens(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,token_hash TEXT UNIQUE NOT NULL,purpose TEXT NOT NULL,expires_at DOUBLE PRECISION NOT NULL,created_at DOUBLE PRECISION NOT NULL,consumed_at DOUBLE PRECISION)""")
-        c.execute("""CREATE TABLE IF NOT EXISTS synpora_auth_rate_limits(rate_key TEXT PRIMARY KEY,window_start DOUBLE PRECISION NOT NULL,failures INTEGER NOT NULL,locked_until DOUBLE PRECISION NOT NULL)""")
-        c.execute("CREATE INDEX IF NOT EXISTS idx_synpora_auth_rate_limits_window ON synpora_auth_rate_limits(window_start)")
-        c.execute("CREATE INDEX IF NOT EXISTS idx_synpora_auth_tokens_expiry ON synpora_auth_tokens(expires_at)")
+        global _POSTGRES_SCHEMA_READY_URL
+        schema_key=DB_URL or "<configured-postgres>"
+        if _POSTGRES_SCHEMA_READY_URL != schema_key:
+            with _POSTGRES_SCHEMA_LOCK:
+                if _POSTGRES_SCHEMA_READY_URL != schema_key:
+                    c.execute("""CREATE TABLE IF NOT EXISTS synpora_saas_users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,created_at DOUBLE PRECISION NOT NULL,email_verified BOOLEAN NOT NULL DEFAULT FALSE,token_version INTEGER NOT NULL DEFAULT 0)""")
+                    c.execute("""ALTER TABLE synpora_saas_users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE""")
+                    c.execute("""ALTER TABLE synpora_saas_users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0""")
+                    c.execute("""CREATE TABLE IF NOT EXISTS synpora_saas_farms(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,name TEXT NOT NULL,created_at DOUBLE PRECISION NOT NULL)""")
+                    c.execute("""CREATE TABLE IF NOT EXISTS synpora_saas_assets(id TEXT PRIMARY KEY,farm_id TEXT NOT NULL,name TEXT NOT NULL,kind TEXT NOT NULL,power_kw DOUBLE PRECISION DEFAULT 0,created_at DOUBLE PRECISION NOT NULL)""")
+                    c.execute("""CREATE TABLE IF NOT EXISTS synpora_auth_tokens(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,token_hash TEXT UNIQUE NOT NULL,purpose TEXT NOT NULL,expires_at DOUBLE PRECISION NOT NULL,created_at DOUBLE PRECISION NOT NULL,consumed_at DOUBLE PRECISION)""")
+                    c.execute("""CREATE TABLE IF NOT EXISTS synpora_auth_rate_limits(rate_key TEXT PRIMARY KEY,window_start DOUBLE PRECISION NOT NULL,failures INTEGER NOT NULL,locked_until DOUBLE PRECISION NOT NULL)""")
+                    c.execute("CREATE INDEX IF NOT EXISTS idx_synpora_auth_rate_limits_window ON synpora_auth_rate_limits(window_start)")
+                    c.execute("CREATE INDEX IF NOT EXISTS idx_synpora_auth_tokens_expiry ON synpora_auth_tokens(expires_at)")
+                    _POSTGRES_SCHEMA_READY_URL=schema_key
     else:
         c.executescript("""CREATE TABLE IF NOT EXISTS synpora_saas_users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,created_at REAL NOT NULL,email_verified INTEGER NOT NULL DEFAULT 0,token_version INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS synpora_saas_farms(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,name TEXT NOT NULL,created_at REAL NOT NULL);
