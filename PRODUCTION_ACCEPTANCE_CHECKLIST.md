@@ -1,3 +1,28 @@
+## Latest continuation — 2026-12-22
+
+**Current branch head:** `dd4784a700dba17c919684b6afbeba1e606fb4ca` (48 commits ahead of main, 0 behind at the time of this check). PR #94 remains draft/open/unmerged. The latest code cleanup removes a duplicate `_horizon_candidate_values` definition from `saas_api.py`; the selector parity test helper now rejects duplicate function definitions instead of silently choosing the last one. A source scan found no duplicate `def` names in `saas_api.py`, `scripts/economic_validation.py` or `tests/test_production_validator_selector_parity.py`. **No fresh workflow run is currently associated with this exact head**, so this static check is not a substitute for CI execution. The change is not deployed.
+
+**Live production check:** Railway environment status was checked on 2026-12-22. All 3 services are online/healthy, with 0 active warnings, 0 criticals, 0 recent failed deployments and no pending work. The fallback monitor last completed successfully at 2026-12-22 19:15:43 UTC. Production remains on the 2026-11-22 application deployment from main commit `63966cd6796c3f6d9fe410b590fc7fec4e3bb3e2`; the branch changes are not live.
+
+**HTTP telemetry:** for 2026-12-21 19:15 UTC through 2026-12-22 19:15 UTC, Railway recorded 1,314 API requests: 926 HTTP 200, 1 HTTP 304, 2 HTTP 401, 3 HTTP 403, 373 HTTP 404, 8 HTTP 405 and 1 HTTP 499. A separate query returned **zero HTTP 5xx**. This is a one-day point-in-time window, not a long-term reliability guarantee.
+
+**Latest scheduled economic validation:** main scheduled run `51076969270` (2026-12-22 14:04 UTC) generated artifact `17555262526`, retained until 2026-12-24 14:05 UTC. The workflow ended with exit code 1 **because the empirical forecast release gate was blocked**, not because the diagnostic crashed. The artifact records 8,903 received snapshots, 1,095 rejected/duplicate and 7,808 usable external observations, from 2026-10-10 16:24 UTC through 2026-12-22 13:58 UTC; median gap 12.04 minutes, p90 15.06 minutes. It includes 2,844 daily backfilled hashrate buckets, which are not fresh intraday measurements.
+
+- Global next-snapshot paired bootstrap: 1,975 pairs; MAE skill -23.40% versus persistence; strategy selection remains low-information single-strategy dominance.
+- 1h joint validation: 14 genuine pairs, 1,431 persistence fallbacks, +39.40% observed skill; still far below 100 pairs and with no usable joint confidence interval.
+- 6h: 1 genuine pair, 250 fallbacks, +49.12% on a single pair; not meaningful release evidence.
+- 24h: 0 genuine pairs, 64 fallbacks. 72h: 0 genuine pairs, 21 fallbacks.
+- Independent AI Compute diagnostic: 1h 451 pairs, +37.83% skill, 95% CI lower +25.90%; 6h 116 pairs, -131.81%, CI lower -404.14%; 24h 28 pairs, -56.51%; 72h 7 pairs, +40.01% but too few. These do not validate the combined selector.
+- Independent BTC Mining diagnostic: 1h 56 pairs, +4.38% skill, CI lower -13.60%; 6h 4 pairs, +3.55%; 24h 1 pair, -0.52%; 72h 0 pairs.
+- Data-only lower bounds estimate about 42.05 additional days for 100 non-overlapping 24h pairs and 251.82 days for 100 72h pairs. These do not predict model quality or release approval.
+- Investment readiness remains `not_investment_validated`; actual settled GPU/BTC revenue, metered electricity/export settlements, capex, operating costs and battery meter evidence remain missing.
+
+**Latest PostgreSQL observation:** PostgreSQL 18.7; 8,929 live `market_snapshots` rows, 0 dead rows, 3 connections (1 active, 2 idle), 99.99% cache hit, no blocked queries/deadlocks. Two unnamed idle sessions are now about 9.4 days old; origin remains unconfirmed and they were not terminated. Cumulative `pg_stat_statements` reports 734 large market-history query calls, about 1,803 rows/call, 1.37s worst run and about 892MB temporary writes. Repeated base-schema DDL remains around 29,000 calls per statement family because the reviewed schema-guard branch is not deployed. The exact plan-level cause of the temp spill remains unconfirmed; do not change Railway-managed `work_mem` or `random_page_cost`.
+
+**Release decision remains HOLD.** Keep `recommendation_only`. Do not merge or deploy before independent review, fresh checks on the final head, forecast gates for all four horizons, and the remaining production/business acceptance evidence. Do not schedule paid backups or enable PITR without explicit cost approval.
+
+---
+
 ## Live release status — 2026-12-20
 
 **Release decision: HOLD.** Production services are healthy, but SYNPORA is not approved for autonomous dispatch, automated trading, or investment decisions. Production still runs the 2026-11-22 application deployment from main commit `63966cd6796c3f6d9fe410b590fc7fec4e3bb3e2`. PR #94 (`fix/btc-network-provenance-gating`) remains open, draft and unmerged; the branch is ahead of main with no behind commits; see the live PR compare for the current count. No independent review submission exists. Do not merge or deploy until the review and release gates below are satisfied.
