@@ -14,9 +14,11 @@ def function_node(source, name):
     tree = ast.parse(source)
     matches = [node for node in ast.walk(tree)
                if isinstance(node, ast.FunctionDef) and node.name == name]
-    if not matches:
-        raise AssertionError(f"Missing function: {name}")
-    return matches[-1] if name == "_horizon_candidate_values" else matches[0]
+    if len(matches) != 1:
+        raise AssertionError(
+            f"Expected exactly one definition for {name}, found {len(matches)}"
+        )
+    return matches[0]
 
 
 def load_functions(source, names):
