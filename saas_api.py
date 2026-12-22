@@ -2544,48 +2544,6 @@ def install(app):
             "ewma_05":ewma(recent,0.5),
         }
 
-    def _horizon_candidate_values(values, origin, sample_steps, interval_seconds):
-        """Build forecast features from elapsed-time windows, never raw row counts."""
-        import math
-        import statistics
-        if not values or origin < 0 or origin >= len(values):
-            return {}
-        interval=max(1.0,float(interval_seconds))
-        period_24h=max(1,int(round(24.0*3600.0/interval)))
-        period_168h=max(1,int(round(168.0*3600.0/interval)))
-        recent_steps=max(2,int(round(48.0*3600.0/interval)))
-        daily_steps=max(2,period_24h)
-        lookback=max(period_168h,recent_steps,daily_steps)
-        history=values[max(0,origin-lookback+1):origin+1]
-        if not history:
-            return {}
-        recent=history[-min(len(history),recent_steps):]
-        daily=history[-min(len(history),daily_steps):]
-        last=float(values[origin])
-        def ewma(series,alpha):
-            value=float(series[0])
-            for item in series[1:]:
-                value=alpha*float(item)+(1.0-alpha)*value
-            return value
-        def seasonal(period):
-            lag=((max(1,int(sample_steps))+period-1)//period)*period
-            index=origin+int(sample_steps)-lag
-            return float(values[index]) if 0<=index<=origin else last
-        slope=(float(recent[-1])-float(recent[0]))/(len(recent)-1) if len(recent)>1 else 0.0
-        decay_steps=max(1.0,6.0*3600.0/interval)
-        damped_steps=decay_steps*(1.0-math.exp(-max(1.0,float(sample_steps))/decay_steps))
-        return {
-            "recent_mean":statistics.fmean(float(v) for v in recent),
-            "last_value":last,
-            "trend":last+slope*damped_steps,
-            "mean_24":statistics.fmean(float(v) for v in daily),
-            "median_24":statistics.median(float(v) for v in daily),
-            "seasonal_24h":seasonal(period_24h),
-            "seasonal_168h":seasonal(period_168h),
-            "ewma_02":ewma(recent,0.2),
-            "ewma_05":ewma(recent,0.5),
-        }
-
     def _btc_price_network_candidate(hashprice_values, price_values, network_values,
                                       origin, sample_steps, interval_seconds, network_damping=0.25):
         """Structural hashprice candidate from BTC price and network difficulty/hashrate."""
