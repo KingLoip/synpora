@@ -170,5 +170,14 @@ class ProductionValidatorSelectorParityTests(unittest.TestCase):
         self.assertEqual(sum(validator_weights.values()), 1.0)
 
 
+    def test_production_source_has_one_horizon_candidate_helper_definition(self):
+        tree = ast.parse(PRODUCTION_SOURCE)
+        matches = [
+            node for node in ast.walk(tree)
+            if isinstance(node, ast.FunctionDef)
+            and node.name == "_horizon_candidate_values"
+        ]
+        self.assertEqual(len(matches), 1, "production helper must have exactly one definition")
+
 if __name__ == "__main__":
     unittest.main()
