@@ -1244,46 +1244,10 @@ def install(app):
                         "age_seconds":0.0,"valid":True}
         except Exception as exc:
             logger.warning("Market provider %s failed (%s).", "mempool_network_hashrate", _provider_error_label(exc))
-        # Timestamped public fallback for BTC hashprice if Startmining is unavailable or stale.
-        try:
-            hp_meta=meta.get("hashpriceUsd",{})
-            hp_stamp=hp_meta.get("observed_at")
-            hp_age=now-float(hp_stamp) if hp_stamp is not None else float("inf")
-            hp_value=float(out.get("hashpriceUsd"))
-            hp_fresh=hp_meta.get("source")=="external" and hp_meta.get("valid",False) and math.isfinite(hp_value) and hp_value>0 and -60<=hp_age<=900
-        except (TypeError,ValueError):
-            hp_fresh=False
-        stratum_ok=hp_fresh
-        if not hp_fresh:
-            try:
-                raw=_provider_json("https://stratumv2.com/api/hashprice",headers={"User-Agent":"SYNPORA/1.3.0","Accept":"application/json"},ttl_seconds=60)
-                observed_at=_parse_provider_timestamp(raw.get("timestamp"))
-                age=now-observed_at
-                hashprice=float(raw.get("pricePerPH"))
-                btc_price=float(raw.get("btcPrice"))
-                if -60<=age<=300 and math.isfinite(hashprice) and hashprice>0 and math.isfinite(btc_price) and btc_price>0:
-                    out["hashpriceUsd"]=hashprice
-                    out["btcPrice"]=btc_price
-                    stratum_ok=True
-                    meta["hashpriceUsd"]={"source":"external","provider":"Stratum V2 hashprice API",
-                        "source_url":"https://stratumv2.com/api/hashprice","observed_at":observed_at,
-                        "age_seconds":round(age,1),"valid":True}
-                    meta["btcPrice"]={"source":"external","provider":"Stratum V2 hashprice API",
-                        "source_url":"https://stratumv2.com/api/hashprice","observed_at":observed_at,
-                        "age_seconds":round(age,1),"valid":True}
-                    try:
-                        difficulty=float(raw.get("difficulty"))
-                        if math.isfinite(difficulty) and difficulty>0:
-                            out["difficulty"]=difficulty
-                            meta["difficulty"]={"source":"external","provider":"Stratum V2 hashprice API",
-                                "source_url":"https://stratumv2.com/api/hashprice","observed_at":observed_at,
-                                "age_seconds":round(age,1),"valid":True}
-                    except (TypeError,ValueError):
-                        pass
-            except Exception as exc:
-                logger.warning("Market provider %s failed (%s).", "stratumv2_hashprice", _provider_error_label(exc))
-            if not stratum_ok:
-                logger.warning("Market provider %s returned no fresh usable observation.", "stratumv2_hashprice")
+        # BTC price and hashprice are supplied by the documented Startmining market-summary
+        # endpoint in _external_market(). Do not query the unverified legacy Stratum V2 URL:
+        # it returns HTTP 404 in production. If primary values are missing or stale, keep
+        # them unavailable so market-quality and forecast gates fail closed.
         # Frankfurter's daily EUR/USD rate; the rate's own date, not fetch time, controls freshness.
         frankfurter_ok=False
         try:
