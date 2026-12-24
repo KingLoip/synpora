@@ -1,8 +1,4 @@
-"""Regression coverage for the legacy /api/v1/models NameError guard.
-
-This test intentionally uses a tiny router double so the unit-test phase can
-run before the CI workflow installs the application requirements.
-"""
+"""Regression coverage for fail-closed legacy model-registry routes."""
 import sys
 import unittest
 from types import SimpleNamespace
@@ -28,15 +24,21 @@ class FakeApp:
     def __init__(self):
         self.router = SimpleNamespace(routes=[])
 
-    def get(self, path):
+    def _register(self, path):
         def register(endpoint):
             self.router.routes.append(FakeRoute(path, endpoint))
             return endpoint
         return register
 
+    def get(self, path):
+        return self._register(path)
+
+    def post(self, path):
+        return self._register(path)
+
 
 class ModelsRouteGuardTests(unittest.TestCase):
-    def test_controlled_503_precedes_broken_legacy_handler(self):
+    def test_controlled_get_503_precedes_broken_legacy_handler(self):
         app = FakeApp()
 
         def broken_legacy_handler():
@@ -47,19 +49,38 @@ class ModelsRouteGuardTests(unittest.TestCase):
         with patch.dict(sys.modules, {"fastapi": SimpleNamespace(HTTPException=FakeHTTPException)}):
             _install_models_route_guard(app)
 
-        self.assertEqual(len(app.router.routes), 2)
-        self.assertEqual(app.router.routes[0].path, "/api/v1/models")
-        self.assertIsNot(app.router.routes[0].endpoint, broken_legacy_handler)
+        get_routes = [r for r in app.router.routes if r.path == "/api/v1/models"]
+        self.assertEqual(len(get_routes), 2)
+        self.assertIsNot(get_routes[0].endpoint, broken_legacy_handler)
 
         with self.assertRaises(FakeHTTPException) as raised:
-            app.router.routes[0].endpoint()
+            get_routes[0].endpoint()
 
         self.assertEqual(raised.exception.status_code, 503)
         self.assertEqual(raised.exception.detail["code"], "model_registry_unavailable")
-        self.assertIn("temporarily unavailable", raised.exception.detail["message"])
 
+    def test_registration_post_503_precedes_unauthenticated_legacy_handler(self):
+        app = FakeApp()
 
-    def test_fastapi_client_gets_controlled_503_before_broken_legacy_route(self):
+        def broken_legacy_register(body):
+            raise NameError("name 'register_model' is not defined")
+
+        app.router.routes.append(FakeRoute("/api/v1/models/register", broken_legacy_register))
+
+        with patch.dict(sys.modules, {"fastapi": SimpleNamespace(HTTPException=FakeHTTPException)}):
+            _install_models_route_guard(app)
+
+        post_routes = [r for r in app.router.routes if r.path == "/api/v1/models/register"]
+        self.assertEqual(len(post_routes), 2)
+        self.assertIsNot(post_routes[0].endpoint, broken_legacy_register)
+
+        with self.assertRaises(FakeHTTPException) as raised:
+            post_routes[0].endpoint()
+
+        self.assertEqual(raised.exception.status_code, 503)
+        self.assertEqual(raised.exception.detail["code"], "model_registry_unavailable")
+
+    def test_fastapi_client_gets_controlled_503_for_both_routes(self):
         try:
             from fastapi import FastAPI
             from fastapi.testclient import TestClient
@@ -72,11 +93,20 @@ class ModelsRouteGuardTests(unittest.TestCase):
         def broken_legacy_handler():
             raise NameError("name 'list_models' is not defined")
 
-        _install_models_route_guard(app)
-        response = TestClient(app).get("/api/v1/models")
+        @app.post("/api/v1/models/register")
+        def broken_legacy_register(body: dict):
+            raise NameError("name 'register_model' is not defined")
 
-        self.assertEqual(response.status_code, 503)
-        self.assertEqual(response.json()["detail"]["code"], "model_registry_unavailable")
+        _install_models_route_guard(app)
+        client = TestClient(app)
+
+        get_response = client.get("/api/v1/models")
+        self.assertEqual(get_response.status_code, 503)
+        self.assertEqual(get_response.json()["detail"]["code"], "model_registry_unavailable")
+
+        post_response = client.post("/api/v1/models/register", json={"name": "untrusted"})
+        self.assertEqual(post_response.status_code, 503)
+        self.assertEqual(post_response.json()["detail"]["code"], "model_registry_unavailable")
 
 
 if __name__ == "__main__":

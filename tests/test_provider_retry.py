@@ -3,6 +3,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from io import BytesIO
+from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
@@ -111,6 +112,20 @@ class ProviderRetryTests(unittest.TestCase):
         error = HTTPError("https://provider.example/data?token=secret", 429, "rate limited", {}, BytesIO(b"secret-body"))
         self.assertEqual(_provider_error_label(error), "HTTP 429")
         self.assertNotIn("secret", _provider_error_label(error))
+
+    def test_error_label_reports_not_found_status_without_response_body(self):
+        error = HTTPError("https://provider.example/data", 404, "not found", {}, BytesIO(b"provider details"))
+        self.assertEqual(_provider_error_label(error), "HTTP 404")
+        self.assertNotIn("provider details", _provider_error_label(error))
+
+
+
+class MarketHashpriceSourceContractTests(unittest.TestCase):
+    def test_hashprice_uses_documented_primary_without_unverified_stratum_fallback(self):
+        source = Path(__file__).resolve().parents[1] / "saas_api.py"
+        content = source.read_text(encoding="utf-8")
+        self.assertIn("https://pro.startmining.io/api/market-summary", content)
+        self.assertNotIn("https://stratumv2.com/api/hashprice", content)
 
 
 if __name__ == "__main__":

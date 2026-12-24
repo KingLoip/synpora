@@ -597,26 +597,52 @@ def _btc_price_network_candidate(hashprice_values, price_values, network_values,
                * (current_network / predicted_network))
 
 
+def _select_btc_network_proxy(hashrate, difficulty, sources):
+    """Use only genuinely live hashrate for high-frequency BTC features.
+
+    Daily backfilled Mempool buckets are useful historical context, but repeating
+    them across intraday snapshots creates false high-frequency observations.
+    Prefer a complete difficulty proxy when the hashrate series is backfilled or
+    mixed; otherwise disable the exogenous structural candidates.
+    """
+    import math
+
+    def complete_positive_series(values):
+        if not isinstance(values, (list, tuple)) or not values:
+            return False
+        try:
+            return all(
+                value is not None and math.isfinite(float(value)) and float(value) > 0
+                for value in values
+            )
+        except (TypeError, ValueError, OverflowError):
+            return False
+
+    live_source_aligned = (
+        isinstance(sources, (list, tuple))
+        and isinstance(hashrate, (list, tuple))
+        and len(sources) == len(hashrate)
+        and all(source == "network_hashrate" for source in sources)
+    )
+    if complete_positive_series(hashrate) and live_source_aligned:
+        return list(hashrate), "network_hashrate"
+
+    if complete_positive_series(difficulty):
+        return list(difficulty), "btc_difficulty_proxy"
+
+    if complete_positive_series(hashrate):
+        return None, "non_live_hashrate_excluded"
+    return None, "unavailable"
+
+
 def select_btc_network_proxy(rows):
-    """Return a complete BTC network series and its explicit source provenance."""
+    """Extract aligned network inputs and apply the production provenance policy."""
     if not rows:
         return None, "unavailable"
     hashrate = [row.get("network_hashrate") for row in rows]
-    if all(value is not None and math.isfinite(float(value)) and float(value) > 0
-           for value in hashrate):
-        sources = {row.get("network_hashrate_source", "network_hashrate") for row in rows}
-        if sources == {"network_hashrate"}:
-            source = "network_hashrate"
-        elif sources == {"mempool_daily_hashrate_history"}:
-            source = "mempool_daily_hashrate_history"
-        else:
-            source = "mixed_live_and_daily_hashrate_history"
-        return hashrate, source
     difficulty = [row.get("btc_difficulty") for row in rows]
-    if all(value is not None and math.isfinite(float(value)) and float(value) > 0
-           for value in difficulty):
-        return difficulty, "btc_difficulty_proxy"
-    return None, "unavailable"
+    sources = [row.get("network_hashrate_source", "network_hashrate") for row in rows]
+    return _select_btc_network_proxy(hashrate, difficulty, sources)
 
 
 def forecast_release_blockers(pairs, skill, ci, nonnegative, persistence_fallback_pairs,
@@ -689,8 +715,15 @@ def corrected_forecast_weights(values, sample_steps=1, interval_seconds=300.0, l
                 candidates["btc_price_trend_network_hold"] = network_hold
         actual = float(values[origin + sample_steps])
         for name in names:
-            if name in candidates:
-                errors[name].append(abs(actual - candidates[name]))
+            # Preserve origin alignment across candidates. A missing or invalid
+            # prediction disqualifies that candidate instead of shifting its
+            # error vector relative to the persistence baseline.
+            prediction = candidates.get(name)
+            errors[name].append(
+                abs(actual - prediction)
+                if prediction is not None and math.isfinite(float(prediction))
+                else float("inf")
+            )
     count = len(errors["last_value"])
     split = int(count * 0.75)
     if split < 24 or count - split < 8:
