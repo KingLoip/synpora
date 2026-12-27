@@ -32,11 +32,11 @@ def load_functions(source, names):
 class ProductionValidatorSelectorParityTests(unittest.TestCase):
     def setUp(self):
         helpers = ("_horizon_candidate_values", "_btc_price_network_candidate",
-                   "_select_btc_network_proxy", "select_btc_network_proxy")
+                   "_select_btc_network_proxy")
         self.production = load_functions(
             PRODUCTION_SOURCE, helpers + ("_adaptive_horizon_weights",))
         self.validator = load_functions(
-            VALIDATOR_SOURCE, helpers + ("corrected_forecast_weights",))
+            VALIDATOR_SOURCE, helpers + ("select_btc_network_proxy", "corrected_forecast_weights"))
 
     @staticmethod
     def fixture(length, exogenous=False):
