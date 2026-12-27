@@ -641,7 +641,8 @@ def select_btc_network_proxy(rows):
         return None, "unavailable"
     hashrate = [row.get("network_hashrate") for row in rows]
     difficulty = [row.get("btc_difficulty") for row in rows]
-    sources = [row.get("network_hashrate_source", "network_hashrate") for row in rows]
+    # Missing provenance must never be promoted to a live high-frequency source.
+    sources = [row.get("network_hashrate_source", "unavailable") for row in rows]
     return _select_btc_network_proxy(hashrate, difficulty, sources)
 
 
