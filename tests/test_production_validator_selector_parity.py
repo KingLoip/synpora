@@ -32,7 +32,7 @@ def load_functions(source, names):
 class ProductionValidatorSelectorParityTests(unittest.TestCase):
     def setUp(self):
         helpers = ("_horizon_candidate_values", "_btc_price_network_candidate",
-                   "_select_btc_network_proxy")
+                   "_select_btc_network_proxy", "select_btc_network_proxy")
         self.production = load_functions(
             PRODUCTION_SOURCE, helpers + ("_adaptive_horizon_weights",))
         self.validator = load_functions(
@@ -94,6 +94,25 @@ class ProductionValidatorSelectorParityTests(unittest.TestCase):
         expected = (None, "non_live_hashrate_excluded")
         self.assertEqual(self.production["_select_btc_network_proxy"](daily, [None, None, None], sources), expected)
         self.assertEqual(self.validator["_select_btc_network_proxy"](daily, [None, None, None], sources), expected)
+
+    def test_missing_hashrate_provenance_never_defaults_to_live(self):
+        rows = [
+            {"network_hashrate": 500.0, "btc_difficulty": None},
+            {"network_hashrate": 501.0, "btc_difficulty": None},
+        ]
+        expected = (None, "non_live_hashrate_excluded")
+        self.assertEqual(self.validator["select_btc_network_proxy"](rows), expected)
+
+        # A complete difficulty series remains a safe fallback when provenance
+        # is missing; the unverified hashrate must not be used.
+        rows_with_difficulty = [
+            {"network_hashrate": 500.0, "btc_difficulty": 90.0},
+            {"network_hashrate": 501.0, "btc_difficulty": 91.0},
+        ]
+        self.assertEqual(
+            self.validator["select_btc_network_proxy"](rows_with_difficulty),
+            ([90.0, 91.0], "btc_difficulty_proxy"),
+        )
 
     def test_network_proxy_handles_malformed_external_values_without_raising(self):
         cases = (
