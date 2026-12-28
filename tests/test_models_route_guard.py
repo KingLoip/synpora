@@ -97,6 +97,19 @@ class ModelsRouteGuardTests(unittest.TestCase):
         def broken_legacy_register(body: dict):
             raise NameError("name 'register_model' is not defined")
 
+        @app.get("/api/v1/hardware/device-profiles")
+        def broken_hardware_profiles():
+            raise NameError("name 'list_profiles' is not defined")
+
+        @app.get("/api/v1/hardware/adapters")
+        def broken_hardware_adapters():
+            raise NameError("name 'list_adapters' is not defined")
+
+        @app.get("/api/v1/market")
+        def broken_legacy_market():
+            raise RuntimeError("legacy market handler must not run")
+
+        _install_market_route_alias(app, lambda: {"status": "live-handler"})
         _install_models_route_guard(app)
         client = TestClient(app)
 
@@ -107,6 +120,18 @@ class ModelsRouteGuardTests(unittest.TestCase):
         post_response = client.post("/api/v1/models/register", json={"name": "untrusted"})
         self.assertEqual(post_response.status_code, 503)
         self.assertEqual(post_response.json()["detail"]["code"], "model_registry_unavailable")
+
+        profiles_response = client.get("/api/v1/hardware/device-profiles")
+        self.assertEqual(profiles_response.status_code, 503)
+        self.assertEqual(profiles_response.json()["detail"]["code"], "hardware_catalog_unavailable")
+
+        adapters_response = client.get("/api/v1/hardware/adapters")
+        self.assertEqual(adapters_response.status_code, 503)
+        self.assertEqual(adapters_response.json()["detail"]["code"], "hardware_catalog_unavailable")
+
+        market_response = client.get("/api/v1/market")
+        self.assertEqual(market_response.status_code, 200)
+        self.assertEqual(market_response.json(), {"status": "live-handler"})
 
 
     def test_hardware_catalog_get_503_precedes_broken_legacy_handlers(self):
