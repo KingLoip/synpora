@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from backend.app.saas_api import _install_models_route_guard
+from backend.app.saas_api import _install_market_route_alias, _install_models_route_guard
 
 
 class FakeHTTPException(Exception):
@@ -107,6 +107,45 @@ class ModelsRouteGuardTests(unittest.TestCase):
         post_response = client.post("/api/v1/models/register", json={"name": "untrusted"})
         self.assertEqual(post_response.status_code, 503)
         self.assertEqual(post_response.json()["detail"]["code"], "model_registry_unavailable")
+
+
+    def test_hardware_catalog_get_503_precedes_broken_legacy_handlers(self):
+        app = FakeApp()
+        paths = ("/api/v1/hardware/device-profiles", "/api/v1/hardware/adapters")
+        broken = {}
+        for path in paths:
+            def broken_handler(path=path):
+                raise NameError("missing packaged hardware catalogue helper")
+            broken[path] = broken_handler
+            app.router.routes.append(FakeRoute(path, broken_handler))
+
+        with patch.dict(sys.modules, {"fastapi": SimpleNamespace(HTTPException=FakeHTTPException)}):
+            _install_models_route_guard(app)
+
+        for path in paths:
+            with self.subTest(path=path):
+                path_routes = [r for r in app.router.routes if r.path == path]
+                self.assertEqual(len(path_routes), 2)
+                self.assertIsNot(path_routes[0].endpoint, broken[path])
+                with self.assertRaises(FakeHTTPException) as raised:
+                    path_routes[0].endpoint()
+                self.assertEqual(raised.exception.status_code, 503)
+                self.assertEqual(raised.exception.detail["code"], "hardware_catalog_unavailable")
+
+    def test_market_compatibility_alias_precedes_legacy_route(self):
+        app = FakeApp()
+
+        def broken_legacy_market():
+            raise RuntimeError("legacy market handler must not run")
+
+        app.router.routes.append(FakeRoute("/api/v1/market", broken_legacy_market))
+        _install_market_route_alias(app, lambda: {"status": "live-handler"})
+
+        routes = [r for r in app.router.routes if r.path == "/api/v1/market"]
+        self.assertEqual(len(routes), 2)
+        self.assertIsNot(routes[0].endpoint, broken_legacy_market)
+        self.assertEqual(routes[0].endpoint(), {"status": "live-handler"})
+
 
 
 if __name__ == "__main__":
