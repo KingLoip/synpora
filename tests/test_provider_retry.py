@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
-from saas_api import _provider_request_json, _provider_error_label
+from saas_api import _provider_request_json, _provider_error_label, _frankfurter_eur_usd_observation
 
 
 def response(payload):
@@ -126,6 +126,69 @@ class MarketHashpriceSourceContractTests(unittest.TestCase):
         content = source.read_text(encoding="utf-8")
         self.assertIn("https://pro.startmining.io/api/market-summary", content)
         self.assertNotIn("https://stratumv2.com/api/hashprice", content)
+        self.assertIn("https://api.frankfurter.dev/v2/rate/eur/usd", content)
+
+
+class FrankfurterFallbackTests(unittest.TestCase):
+    NOW = datetime(2026, 12, 28, 12, 0, tzinfo=timezone.utc).timestamp()
+    ECB = "https://api.frankfurter.dev/v2/providers/ecb/rate/eur/usd"
+    BLENDED = "https://api.frankfurter.dev/v2/rate/eur/usd"
+
+    def fetcher(self, responses):
+        calls = []
+
+        def fetch(url, ttl_seconds=3600):
+            calls.append(url)
+            value = responses[url]
+            if isinstance(value, Exception):
+                raise value
+            return value
+
+        return fetch, calls
+
+    def test_prefers_fresh_ecb_rate(self):
+        fetch, calls = self.fetcher({
+            self.ECB: {"date": "2026-12-28", "rate": 1.07},
+            self.BLENDED: {"date": "2026-12-28", "rate": 1.08},
+        })
+        observation, errors = _frankfurter_eur_usd_observation(fetch, self.NOW)
+        self.assertEqual(observation["provider"], "Frankfurter ECB daily EUR/USD")
+        self.assertAlmostEqual(observation["value"], 1.07)
+        self.assertEqual(calls, [self.ECB])
+        self.assertEqual(errors, [])
+
+    def test_uses_fresh_blended_rate_when_ecb_fixing_is_stale(self):
+        fetch, calls = self.fetcher({
+            self.ECB: {"date": "2026-12-24", "rate": 1.06},
+            self.BLENDED: {"date": "2026-12-28", "rate": 1.08},
+        })
+        observation, errors = _frankfurter_eur_usd_observation(fetch, self.NOW)
+        self.assertEqual(observation["provider"], "Frankfurter blended multi-provider EUR/USD")
+        self.assertAlmostEqual(observation["value"], 1.08)
+        self.assertEqual(calls, [self.ECB, self.BLENDED])
+        self.assertEqual(errors, ["stale_or_invalid_observation"])
+
+    def test_rejects_stale_ecb_and_blended_rates(self):
+        fetch, calls = self.fetcher({
+            self.ECB: {"date": "2026-12-23", "rate": 1.06},
+            self.BLENDED: {"date": "2026-12-24", "rate": 1.08},
+        })
+        observation, errors = _frankfurter_eur_usd_observation(fetch, self.NOW)
+        self.assertIsNone(observation)
+        self.assertEqual(calls, [self.ECB, self.BLENDED])
+        self.assertEqual(errors, ["stale_or_invalid_observation", "stale_or_invalid_observation"])
+
+    def test_invalid_ecb_response_falls_back_to_valid_blended_rate(self):
+        fetch, calls = self.fetcher({
+            self.ECB: {"date": "2026-12-28", "rate": float("nan")},
+            self.BLENDED: {"date": "2026-12-28", "rate": 1.08},
+        })
+        observation, errors = _frankfurter_eur_usd_observation(fetch, self.NOW)
+        self.assertEqual(observation["provider"], "Frankfurter blended multi-provider EUR/USD")
+        self.assertEqual(calls, [self.ECB, self.BLENDED])
+        self.assertEqual(errors, ["stale_or_invalid_observation"])
+
+
 
 
 if __name__ == "__main__":
