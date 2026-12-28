@@ -504,59 +504,120 @@ def _select_btc_network_proxy(hashrate, difficulty, sources):
 
 
 def _install_models_route_guard(app):
-    """Fail closed on both legacy model-registry endpoints until the registry is trusted.
+    """Fail closed on legacy model and hardware registries until they are trusted.
 
-    The packaged registry is process-local, unvalidated, non-persistent, and has
-    no tenant boundary. The legacy registration route also lacks authorization.
-    Neither endpoint may expose or mutate model state until a durable, validated
-    registry contract and tenant-safe authorization are implemented.
+    The packaged model registry is process-local, unvalidated, non-persistent,
+    and has no tenant boundary. The hardware catalogue routes currently call
+    missing packaged helpers (for example, list_profiles). Return controlled
+    503 responses rather than exposing internal NameErrors or untrusted state.
     """
     from fastapi import HTTPException
 
-    def unavailable():
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "code": "model_registry_unavailable",
-                "message": "The model registry is temporarily unavailable.",
-            },
-        )
+    def unavailable(code, message):
+        raise HTTPException(status_code=503, detail={"code": code, "message": message})
 
     @app.get("/api/v1/models")
     def models_registry_unavailable():
-        unavailable()
+        unavailable("model_registry_unavailable", "The model registry is temporarily unavailable.")
 
     @app.post("/api/v1/models/register")
     def models_registration_unavailable():
-        unavailable()
+        unavailable("model_registry_unavailable", "The model registry is temporarily unavailable.")
 
-    # FastAPI matches routes in order. Put each controlled response ahead of
-    # its legacy packaged route, including the unauthenticated registration route.
+    @app.get("/api/v1/hardware/device-profiles")
+    def hardware_profiles_unavailable():
+        unavailable("hardware_catalog_unavailable", "The hardware profile catalogue is temporarily unavailable.")
+
+    @app.get("/api/v1/hardware/adapters")
+    def hardware_adapters_unavailable():
+        unavailable("hardware_catalog_unavailable", "The hardware adapter catalogue is temporarily unavailable.")
+
+    # FastAPI matches routes in order. Put controlled responses before the
+    # packaged legacy routes, including the unauthenticated registration route.
     guarded_endpoints = {
         models_registry_unavailable,
         models_registration_unavailable,
+        hardware_profiles_unavailable,
+        hardware_adapters_unavailable,
     }
+    guarded_paths = (
+        "/api/v1/models",
+        "/api/v1/models/register",
+        "/api/v1/hardware/device-profiles",
+        "/api/v1/hardware/adapters",
+    )
     routes = list(app.router.routes)
-    guarded = [
-        route for route in routes
-        if getattr(route, "endpoint", None) in guarded_endpoints
-    ]
+    guarded = [route for route in routes if getattr(route, "endpoint", None) in guarded_endpoints]
     if guarded:
         remaining = [route for route in routes if route not in guarded]
-        for path in ("/api/v1/models", "/api/v1/models/register"):
-            path_guarded = [
-                route for route in guarded if getattr(route, "path", None) == path
-            ]
+        for path in guarded_paths:
+            path_guarded = [route for route in guarded if getattr(route, "path", None) == path]
             if not path_guarded:
                 continue
-            index = next(
-                (i for i, route in enumerate(remaining)
-                 if getattr(route, "path", None) == path),
-                len(remaining),
-            )
+            index = next((i for i, route in enumerate(remaining)
+                          if getattr(route, "path", None) == path), len(remaining))
             remaining[index:index] = path_guarded
         app.router.routes = remaining
     return app
+
+
+def _install_market_route_alias(app, market_handler):
+    """Route the legacy market URL to the current provenance-aware live handler."""
+    @app.get("/api/v1/market")
+    def market_compatibility():
+        return market_handler()
+
+    routes = list(app.router.routes)
+    alias = [route for route in routes if getattr(route, "endpoint", None) is market_compatibility]
+    if alias:
+        remaining = [route for route in routes if route not in alias]
+        index = next((i for i, route in enumerate(remaining)
+                      if getattr(route, "path", None) == "/api/v1/market"), len(remaining))
+        remaining[index:index] = alias
+        app.router.routes = remaining
+    return app
+
+
+def _frankfurter_eur_usd_observation(fetch_json, now=None):
+    """Prefer a fresh ECB rate, then a fresh Frankfurter blend; never reuse stale rates."""
+    import math
+    import time
+    from datetime import datetime, timezone
+
+    now = time.time() if now is None else float(now)
+    sources = (
+        ("https://api.frankfurter.dev/v2/providers/ecb/rate/eur/usd",
+         "Frankfurter ECB daily EUR/USD"),
+        ("https://api.frankfurter.dev/v2/rate/eur/usd",
+         "Frankfurter blended multi-provider EUR/USD"),
+    )
+    errors = []
+    for url, provider in sources:
+        try:
+            raw = fetch_json(url, ttl_seconds=3600)
+            if not isinstance(raw, dict):
+                errors.append("invalid_response")
+                continue
+            rate = float(raw.get("rate"))
+            date_text = raw.get("date")
+            if not isinstance(date_text, str):
+                errors.append("missing_observation_date")
+                continue
+            rate_ts = datetime.fromisoformat(date_text).replace(tzinfo=timezone.utc).timestamp()
+            age = now - rate_ts
+            if math.isfinite(rate) and rate > 0 and math.isfinite(age) and -86400 <= age <= 96 * 3600:
+                return ({
+                    "value": rate,
+                    "provider": provider,
+                    "source_url": url,
+                    "observed_at": rate_ts,
+                    "age_seconds": round(age, 1),
+                }, errors)
+            errors.append("stale_or_invalid_observation")
+        except Exception as exc:
+            errors.append(_provider_error_label(exc))
+    return None, errors
+
 
 def install(app):
     from fastapi import BackgroundTasks, Header, HTTPException
@@ -1248,22 +1309,24 @@ def install(app):
         # endpoint in _external_market(). Do not query the unverified legacy Stratum V2 URL:
         # it returns HTTP 404 in production. If primary values are missing or stale, keep
         # them unavailable so market-quality and forecast gates fail closed.
-        # Frankfurter's daily EUR/USD rate; the rate's own date, not fetch time, controls freshness.
-        frankfurter_ok=False
-        try:
-            raw=_provider_json("https://api.frankfurter.dev/v2/providers/ecb/rate/eur/usd",ttl_seconds=3600)
-            rate=float(raw.get("rate"))
-            rate_ts=_parse_provider_timestamp(raw.get("date"))
-            age=now-rate_ts
-            if math.isfinite(rate) and rate>0 and -86400<=age<=96*3600:
-                out["eurUsd"]=rate
-                frankfurter_ok=True
-                meta["eurUsd"]={"source":"external","provider":"Frankfurter ECB daily EUR/USD",
-                    "source_url":"https://api.frankfurter.dev/v2/providers/ecb/rate/eur/usd",
-                    "observed_at":rate_ts,"age_seconds":round(age,1),"valid":True}
-        except Exception as exc:
-            logger.warning("Market provider %s failed (%s).", "frankfurter_eur_usd", _provider_error_label(exc))
-        if not frankfurter_ok:
+        # Prefer the official ECB fixing when fresh. During holidays or provider
+        # publication gaps, accept Frankfurter's current multi-provider blend,
+        # explicitly labelled as blended; never promote an older fixing as live.
+        frankfurter_observation, frankfurter_errors = _frankfurter_eur_usd_observation(_provider_json, now)
+        frankfurter_ok = frankfurter_observation is not None
+        if frankfurter_ok:
+            out["eurUsd"] = frankfurter_observation["value"]
+            meta["eurUsd"] = {
+                "source": "external",
+                "provider": frankfurter_observation["provider"],
+                "source_url": frankfurter_observation["source_url"],
+                "observed_at": frankfurter_observation["observed_at"],
+                "age_seconds": frankfurter_observation["age_seconds"],
+                "valid": True,
+            }
+        else:
+            for error_label in frankfurter_errors:
+                logger.warning("Market provider %s failed (%s).", "frankfurter_eur_usd", error_label)
             logger.warning("Market provider %s returned no fresh usable observation.", "frankfurter_eur_usd")
         # Regional electricity prices are deliberately not fetched as global market data.
         # The legacy Austria field remains a reference-only compatibility field; it is never
@@ -3958,8 +4021,9 @@ def install(app):
     def database():
         return {"persistent_database":"postgresql" if DB_URL else "sqlite_fallback","configured":bool(DB_URL)}
 
-    # Prevent the packaged legacy model endpoint from raising NameError until
-    # its registry implementation is restored and covered by a package-level test.
+    # Route legacy clients through the current provenance-aware market handler,
+    # and fail closed on packaged model/hardware catalogues that are not trusted.
+    _install_market_route_alias(app, live_market)
     _install_models_route_guard(app)
 
     # Prefer these explicit SaaS API handlers over legacy duplicate routes,
