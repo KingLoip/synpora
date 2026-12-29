@@ -1,41 +1,43 @@
 # SYNPORA production acceptance checklist
 
-## Current release status — 2026-12-28
+## Current release status — 2026-12-29
 
 **Decision: HOLD — not approved for full production release, investment use, automated trading or hardware dispatch.** Keep `recommendation_only`, `hardware_write=false` and `autonomous_control=false`.
 
 ### Branch and verification
 
-- PR #94 remains draft, open and unmerged. Current reviewed branch head before this documentation refresh: `ca0e1f89658b1f71468f4a1dcff775286acf35e9`. No independent review submission or inline review thread exists.
-- On that code head, all five workflows passed: SYNPORA CI, CodeQL, Browser Smoke, isolated PostgreSQL recovery and Economic Validation.
-- The Economic Validation workflow completed successfully as a diagnostic/report job. Its empirical forecast release gate is still **BLOCKED**; a green workflow is not a model-quality pass.
+- PR #94 remains draft, open and unmerged. Current head before this checklist refresh: `dd56f7f00901e97a38eced50ffcc7f4aaa829900`. No independent review submission or inline review thread exists.
+- All five workflows passed on that head: SYNPORA CI, CodeQL, Browser Smoke, isolated PostgreSQL recovery and Economic Validation. Economic Validation completed its report job successfully; the empirical forecast gate remains **BLOCKED**.
+- A Railway isolated sandbox was built from the same commit with a fresh empty PostgreSQL instance. The sandbox check passed 5/5: DATABASE_URL connectivity, /health HTTP 200, PostgreSQL readiness, API readiness and image fingerprint. This is not a production-data restore or proof of tenant-safe persistence on the live database.
+- Added regression tests cover Frankfurter ECB HTTP 404 and 503 fallback to a fresh blended rate. The branch also contains fail-closed hardware/model catalogue guards and the legacy market route alias.
 - No PR code has been deployed. Railway production API remains on the 2026-11-22 main deployment, commit `63966cd6796c3f6d9fe410b590fc7fec4e3bb3e2`.
 
 ### Production observations
 
-- Railway reports all three production services online, no active warnings/criticals and no recent failed deployments.
-- Fallback monitor logged 288 PASS results in the latest 24-hour query. The latest inspected checks at 19:45 UTC remained `recommendation_only`, readiness `ready`, collector quality `live`; collector and market snapshot ages were about 357 seconds.
-- The latest 24-hour HTTP sample contained six 5xx responses, all from one external scanner at 2026-12-27 20:50 UTC: two intentional 503 responses from the fail-closed model registry, two 500 responses from legacy hardware catalogue routes, and two 502 responses from the legacy `/api/v1/market` route. The hardware errors included a missing `list_profiles` helper. These are production observations, not resolved in the live deployment.
-- The PR branch now returns controlled 503 responses for the unsupported hardware catalogue routes and routes legacy `GET /api/v1/market` through the provenance-aware `/api/v1/market/live` handler. Regression tests cover route order and response behavior.
-- Production logged repeated stale/unusable Frankfurter ECB observations on 2026-12-28 between 14:02 and 15:14 UTC; the collector subsequently returned to live quality and the fallback monitor passed. The pinned ECB endpoint returned an older daily observation beyond the 96-hour freshness limit. The branch now prefers a fresh ECB rate and falls back to Frankfurter's explicitly labelled blended EUR/USD endpoint only when the ECB observation is stale or unavailable. It never promotes a stale rate. Reference: https://frankfurter.dev/
+- On 2026-12-29, Railway reported all three production services online, zero active warnings/criticals, zero recent failed deployments and no pending work. The fallback monitor last succeeded at 20:00:47 UTC.
+- The latest 24-hour HTTP sample contained six 5xx responses at 2026-12-29 08:07 UTC, all from one external scanner: two intentional model-registry 503 responses, two hardware-catalogue 500 responses (including missing `list_profiles`), and two legacy `/api/v1/market` 502 responses. These are not fixed in the live deployment.
+- The PR branch returns controlled fail-closed 503 responses for unsupported hardware catalogue routes and routes legacy `GET /api/v1/market` through the provenance-aware live handler. The catalogue remains intentionally unavailable until a trusted implementation exists.
+- The branch prefers a fresh ECB EUR/USD observation and falls back to Frankfurter's explicitly labelled blended multi-provider rate only when the ECB observation is stale or unavailable. Both are rejected if older than 96 hours.
 
-### Latest empirical validation — 2026-12-28
+### Latest empirical validation — 2026-12-29
 
-Artifact from Economic Validation run `52372119475`, generated 2026-12-28 19:48:16 UTC; artifact ID `18083530105` (short-lived).
+Economic Validation run `52602600971`, artifact `18179152342`, generated 2026-12-29 20:04:58 UTC.
 
-- 9,703 snapshots received; 1,309 rejected/duplicate; 8,394 usable external observations through 19:27:36 UTC. Median interval 12.04 minutes; p90 15.08 minutes.
-- Joint production horizon pairs: 1h = 16, 6h = 2, 24h = 0, 72h = 0. All horizons remain ineligible because they have fewer than 100 genuine non-overlapping pairs, persistence/selector fallbacks remain, and the confidence requirement is not met.
-- Independent diagnostics do not replace joint release approval: AI Compute 1h = 493 pairs, +37.63% skill, lower 95% CI +26.85%; BTC Mining 1h = 62 pairs, +3.10% skill, lower 95% CI -15.44%. AI Compute 6h = 128 pairs with -134.76% skill; 24h = 30 pairs with -57.89%; 72h = 7 pairs and is too small despite +40.01% observed skill.
-- Data-only lower bounds estimate about 37.15 additional days for 100 non-overlapping 24h pairs and 246.92 days for 100 72h pairs at the current cadence. These estimates do not guarantee quality or release approval.
-- Investment readiness remains `not_investment_validated`. Missing evidence includes actual GPU bookings and settled payouts, BTC pool settlements, metered all-in energy and export settlements, hardware invoices/financing, operating costs and battery outcomes.
+- The report records 8,503 external observations each for BTC price, network hashrate and difficulty. Investment readiness remains `not_investment_validated`.
+- Joint genuine non-overlapping horizon pairs: 1h = 17, 6h = 2, 24h = 0, 72h = 0. Every horizon remains ineligible because it is below the 100-pair minimum and has unresolved selector/persistence fallback, skill and/or confidence blockers.
+- 1h joint MAE skill is +38.880%, but the lower 95% confidence bound is unavailable and 17 pairs are insufficient. Independent diagnostics: GPU 1h = 504 pairs, +37.321% skill, lower 95% CI +26.369%; BTC 1h = 63 pairs, +4.132% skill, lower 95% CI -12.483%. This does not approve the combined selector.
+- Other independent diagnostics remain ineligible: GPU 6h = 129 pairs with -131.482% skill; GPU 24h = 30 pairs with -57.892%; GPU 72h = 8 pairs, too few despite +36.908%. BTC Mining diagnostics are also under-sampled or negative.
+- Data-volume lower bounds estimate about 36.24 additional days for 100 non-overlapping 24h pairs and 246.01 days for 100 72h pairs at the current cadence. These estimates do not guarantee model quality or release approval.
+- Missing investment evidence includes settled GPU bookings/payouts, BTC pool settlements, metered all-in energy/export, hardware capex/financing, operating costs and battery outcomes.
 
 ### Mandatory release requirements
 
-1. Obtain an independent review of PR #94. Resolve review comments and rerun all checks on the final head.
-2. Keep the forecast gate unchanged. Each horizon must independently reach at least 100 genuine non-overlapping out-of-sample pairs, at least 5% MAE skill over persistence, a positive 95% confidence lower bound, no persistence fallback, and no negative/unavailable strategy result.
+1. Obtain independent review of PR #94. Resolve review comments and rerun all checks on the final head.
+2. Keep the forecast gate unchanged. Each horizon must independently reach at least 100 genuine non-overlapping out-of-sample pairs, at least 5% MAE skill over persistence, a positive lower 95% confidence bound, no persistence fallback, and no negative/unavailable strategy result.
 3. Complete production acceptance: verified email receipt and one-time verification; durable tenant-safe persistence; controlled restart/recovery; post-update backup and restore evidence; sustained collector reliability; and site-specific revenue, tariff, capex and operating-cost evidence.
 4. Plan recurring backups/PITR and a production restore drill. Railway backup features may incur plan/storage costs; do not enable paid features or create paid backups without explicit cost approval.
 5. Keep all recommendations advisory. Do not enable autonomous dispatch, hardware writes, trading or wallet transactions.
+
 
 ---
 
