@@ -6,7 +6,7 @@
 
 ### Branch and verification
 
-- PR #94 remains draft, open and unmerged. Current head: `a6ae8d29cb8eb39ae4078392b0bd61d22b3faccc`. GitHub review API confirms zero submitted reviews and zero inline review threads; owner-authored issue comments are not independent review.
+- PR #94 remains draft, open and unmerged. Latest code-bearing head: `a6ae8d29cb8eb39ae4078392b0bd61d22b3faccc`; the branch tip also contains subsequent documentation-only evidence refreshes. GitHub review API confirms zero submitted reviews and zero inline review threads; owner-authored issue comments are not independent review.
 - All five workflows passed on this exact head on 2026-12-29: SYNPORA CI run `52603214370`, CodeQL `52603214502`, Browser Smoke `52603214350`, isolated PostgreSQL recovery `52603214240`, and Economic Validation `52603214518`. The economic report job succeeded, but its empirical forecast release gate remains **BLOCKED**.
 - A Railway isolated sandbox was built from the same commit with a fresh empty PostgreSQL instance. The sandbox check passed 5/5: DATABASE_URL connectivity, /health HTTP 200, PostgreSQL readiness, API readiness and image fingerprint. This is not a production-data restore or proof of tenant-safe persistence on the live database.
 - Added regression tests cover Frankfurter ECB HTTP 404 and 503 fallback to a fresh blended rate. The branch also contains fail-closed hardware/model catalogue guards and the legacy market route alias.
