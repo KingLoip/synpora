@@ -189,6 +189,31 @@ class FrankfurterFallbackTests(unittest.TestCase):
         self.assertEqual(errors, ["stale_or_invalid_observation"])
 
 
+    def test_ecb_http_404_falls_back_to_fresh_blended_rate(self):
+        not_found = HTTPError(self.ECB, 404, "not found", {}, BytesIO(b""))
+        fetch, calls = self.fetcher({
+            self.ECB: not_found,
+            self.BLENDED: {"date": "2026-12-28", "rate": 1.08},
+        })
+        observation, errors = _frankfurter_eur_usd_observation(fetch, self.NOW)
+        self.assertEqual(observation["provider"], "Frankfurter blended multi-provider EUR/USD")
+        self.assertAlmostEqual(observation["value"], 1.08)
+        self.assertEqual(calls, [self.ECB, self.BLENDED])
+        self.assertEqual(errors, ["HTTP 404"])
+
+    def test_ecb_server_error_falls_back_to_fresh_blended_rate(self):
+        unavailable = HTTPError(self.ECB, 503, "unavailable", {}, BytesIO(b""))
+        fetch, calls = self.fetcher({
+            self.ECB: unavailable,
+            self.BLENDED: {"date": "2026-12-28", "rate": 1.08},
+        })
+        observation, errors = _frankfurter_eur_usd_observation(fetch, self.NOW)
+        self.assertEqual(observation["provider"], "Frankfurter blended multi-provider EUR/USD")
+        self.assertAlmostEqual(observation["value"], 1.08)
+        self.assertEqual(calls, [self.ECB, self.BLENDED])
+        self.assertEqual(errors, ["HTTP 503"])
+
+
 
 
 if __name__ == "__main__":
