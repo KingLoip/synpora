@@ -6,22 +6,22 @@
 
 ### Branch and verification
 
-- PR #94 remains draft, open and unmerged. Current head before this checklist refresh: `dd56f7f00901e97a38eced50ffcc7f4aaa829900`. No independent review submission or inline review thread exists.
-- All five workflows passed on that head: SYNPORA CI, CodeQL, Browser Smoke, isolated PostgreSQL recovery and Economic Validation. Economic Validation completed its report job successfully; the empirical forecast gate remains **BLOCKED**.
+- PR #94 remains draft, open and unmerged. Current head: `a6ae8d29cb8eb39ae4078392b0bd61d22b3faccc`. GitHub review API confirms zero submitted reviews and zero inline review threads; owner-authored issue comments are not independent review.
+- All five workflows passed on this exact head on 2026-12-29: SYNPORA CI run `52603214370`, CodeQL `52603214502`, Browser Smoke `52603214350`, isolated PostgreSQL recovery `52603214240`, and Economic Validation `52603214518`. The economic report job succeeded, but its empirical forecast release gate remains **BLOCKED**.
 - A Railway isolated sandbox was built from the same commit with a fresh empty PostgreSQL instance. The sandbox check passed 5/5: DATABASE_URL connectivity, /health HTTP 200, PostgreSQL readiness, API readiness and image fingerprint. This is not a production-data restore or proof of tenant-safe persistence on the live database.
 - Added regression tests cover Frankfurter ECB HTTP 404 and 503 fallback to a fresh blended rate. The branch also contains fail-closed hardware/model catalogue guards and the legacy market route alias.
 - No PR code has been deployed. Railway production API remains on the 2026-11-22 main deployment, commit `63966cd6796c3f6d9fe410b590fc7fec4e3bb3e2`.
 
 ### Production observations
 
-- On 2026-12-29, Railway reported all three production services online, zero active warnings/criticals, zero recent failed deployments and no pending work. The fallback monitor last succeeded at 20:00:47 UTC.
+- Live Railway recheck at 2026-12-29 20:13 UTC: all three services online/healthy, zero active warnings/criticals, zero failed deployments in the last 24 hours, and no pending work. PostgreSQL has one running replica and a 500 MB persistent volume; no recurring backup schedule or PITR evidence is configured. The fallback monitor's last observed run succeeded at 20:10:45 UTC in `recommendation_only` mode; collector and market-data ages were 220.4/220.5 seconds.
 - The latest 24-hour HTTP sample contained six 5xx responses at 2026-12-29 08:07 UTC, all from one external scanner: two intentional model-registry 503 responses, two hardware-catalogue 500 responses (including missing `list_profiles`), and two legacy `/api/v1/market` 502 responses. These are not fixed in the live deployment.
 - The PR branch returns controlled fail-closed 503 responses for unsupported hardware catalogue routes and routes legacy `GET /api/v1/market` through the provenance-aware live handler. The catalogue remains intentionally unavailable until a trusted implementation exists.
 - The branch prefers a fresh ECB EUR/USD observation and falls back to Frankfurter's explicitly labelled blended multi-provider rate only when the ECB observation is stale or unavailable. Both are rejected if older than 96 hours.
 
 ### Latest empirical validation — 2026-12-29
 
-Economic Validation run `52602600971`, artifact `18179152342`, generated 2026-12-29 20:04:58 UTC.
+Economic Validation run `52603214518`, artifact `18179776155`, generated 2026-12-29 20:08:00 UTC (artifact retained until 2026-12-31 20:08 UTC).
 
 - The report records 8,503 external observations each for BTC price, network hashrate and difficulty. Investment readiness remains `not_investment_validated`.
 - Joint genuine non-overlapping horizon pairs: 1h = 17, 6h = 2, 24h = 0, 72h = 0. Every horizon remains ineligible because it is below the 100-pair minimum and has unresolved selector/persistence fallback, skill and/or confidence blockers.
