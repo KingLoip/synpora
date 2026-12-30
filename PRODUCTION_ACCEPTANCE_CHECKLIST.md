@@ -147,3 +147,34 @@ Each joint horizon requires at least 100 genuine non-overlapping out-of-sample p
 The automated technical readiness status may be `ready` while business acceptance remains incomplete. Mark the product fully production-ready only after all applicable items above have evidence recorded, including actual mailbox receipt, production persistence/backup evidence, and an adequate period of live-data/collector observation.
 
 The empirical forecast release gate is independent and mandatory: all required horizons (1h, 6h, 24h and 72h) must each have at least 100 genuine non-overlapping out-of-sample pairs, at least 5% MAE skill over persistence, a positive lower bound of the 95% confidence interval, and no persistence fallback or negative/unavailable strategy result. Do not count synthetic/backfilled repeated values as independent intraday observations. Keep the release status at `production_candidate` and dispatch in recommendation-only mode until these conditions are evidenced.
+
+
+## Daily verification — 2026-12-30 08:35 Europe/Vienna
+
+**Decision remains HOLD — no production release approval.** This is a new live check; prior dated observations below are retained as history and must not be read as today's measurements.
+
+### Current GitHub evidence
+
+- PR #94 is still open, draft, mergeable, and unmerged. Branch: `fix/btc-network-provenance-gating`; current head: `78e0fde08d70cb2a5975b8ad96cf305471808b06`; base main SHA: `63966cd6796c3f6d9fe410b590fc7fec4e3bb3e2`.
+- Five workflows completed successfully on the current PR head: SYNPORA CI run `52604874194`, CodeQL `52604874258`, Browser Smoke `52604874266`, Isolated PostgreSQL Recovery `52604874256`, and Economic Validation `52604875813`. Workflow success confirms report/test execution, not forecast approval.
+- Review API still reports zero submitted reviews and zero inline review threads. Independent code review remains outstanding.
+
+### Current Railway production evidence
+
+- At 2026-12-30 08:35 Europe/Vienna, Railway reports all three services healthy: API online (1/1), PostgreSQL online (1/1), and fallback monitor last execution succeeded at 07:30:19 UTC. Zero active warnings/criticals, zero recent failed/crashed deployments in the last 24 hours, and no pending work.
+- The latest live API deployment is still `7d5bc66c-fed6-4259-bca6-bdc79462501e`, branch `main`, commit `63966cd6796c3f6d9fe410b590fc7fec4e3bb3e2`, created 2026-11-22 09:13:34 UTC. PR #94 head is not deployed.
+- The 24-hour HTTP query returned six 5xx requests, all from one external client at 2026-12-29 08:07 UTC: two intentional model-registry 503s, two hardware profile/adapter 500s, and two legacy market-route 502s. No further 5xx rows appeared in the queried interval. Runtime logs identify the hardware error as `NameError: name 'list_profiles' is not defined`. These requests are still part of the 24-hour evidence window; branch fixes are not live.
+- The monitor service had a successful redeployment at 02:00 UTC and its latest cron execution succeeded at 07:30:19 UTC. This does not substitute for sustained collector reliability evidence.
+- PostgreSQL remains online with a persistent volume. Recurring backups, PITR, post-update production backup, and a production-data restore drill remain unverified.
+
+### Latest economic artifact — run 52604875813
+
+- Artifact `18179962128` was generated 2026-12-29 20:15:51 UTC. Market history: 9,825 received, 1,321 rejected/duplicate, 8,504 usable external observations; median gap 12.04 minutes, p90 15.13 minutes. Network-hashrate history reports 365 received daily points and 2,844 backfilled observations, using completed daily buckets with a maximum age of 36 hours.
+- Joint genuine non-overlapping model pairs: 1h = 17, 6h = 2, 24h = 0, 72h = 0. Joint 1h MAE skill is +38.880% but no 95% confidence interval is estimable from the sample. Joint 6h skill is +25.155% on only two pairs. All four horizons remain ineligible.
+- Independent AI Compute 1h diagnostic: 504 pairs, +37.321% MAE skill, lower 95% CI +26.369% (research-only, not approval of the combined selector). BTC Mining 1h: 63 pairs, +4.132%, lower 95% CI −12.483%. AI Compute 6h: 129 pairs, −131.482%; 24h: 30 pairs, −57.892%; 72h: 8 pairs, +36.868% but under-sampled. Do not extrapolate the 1h AI Compute result to BTC Mining or longer horizons.
+- The validator's global forecast-quality gate remains blocked: 1,974 paired walk-forward observations in the independent comparator yield −22.388% MAE skill versus persistence; production corrected horizon validation remains ineligible. No horizon meets the required 100 genuine non-overlapping pairs plus at least 5% skill and positive lower 95% confidence bound without persistence fallback.
+- Investment readiness remains `not_investment_validated`. Missing evidence still includes settled GPU bookings/payouts, BTC pool settlements, metered all-in electricity/export, capex/financing, operating/maintenance costs, and battery meter data. Illustrative tariff scenarios are not site-specific quotes.
+
+### Release gates unchanged
+
+Independent review; all-horizon forecast criteria; real settlement/cost evidence; verified email receipt and one-time verification; tenant-safe durable persistence; sustained collector operation; recurring backup/PITR plan and production restore evidence remain required. Do not merge or deploy, do not enable autonomous dispatch/hardware writes/trading/wallet actions, and do not activate paid infrastructure without explicit approval.
