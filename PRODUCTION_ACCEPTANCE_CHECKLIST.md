@@ -178,3 +178,8 @@ The empirical forecast release gate is independent and mandatory: all required h
 ### Release gates unchanged
 
 Independent review; all-horizon forecast criteria; real settlement/cost evidence; verified email receipt and one-time verification; tenant-safe durable persistence; sustained collector operation; recurring backup/PITR plan and production restore evidence remain required. Do not merge or deploy, do not enable autonomous dispatch/hardware writes/trading/wallet actions, and do not activate paid infrastructure without explicit approval.
+
+
+### Evidence integrity note — documentation commit
+
+The checklist refresh above was committed as `352d1a0ba04a25b4823fc22e1c406d861fb5fee4`, which is now the PR branch tip. A fresh workflow lookup for this documentation-only commit returned no workflow runs. The five successful runs listed above are on its parent `78e0fde08d70cb2a5975b8ad96cf305471808b06`; they verify the unchanged code-bearing tree but are not claimed as checks on the final documentation commit. Rerun the five workflows on the final PR head before merge/release.
