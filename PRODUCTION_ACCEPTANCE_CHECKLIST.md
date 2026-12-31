@@ -183,3 +183,35 @@ Independent review; all-horizon forecast criteria; real settlement/cost evidence
 ### Evidence integrity note — documentation commit
 
 The checklist refresh above was committed as `352d1a0ba04a25b4823fc22e1c406d861fb5fee4`, which is now the PR branch tip. A fresh workflow lookup for this documentation-only commit returned no workflow runs. The five successful runs listed above are on its parent `78e0fde08d70cb2a5975b8ad96cf305471808b06`; they verify the unchanged code-bearing tree but are not claimed as checks on the final documentation commit. Rerun the five workflows on the final PR head before merge/release.
+
+
+## Daily verification — 2026-12-31 08:36 Europe/Vienna
+
+**Decision: HOLD — no production release approval.** All evidence below was checked live on 2026-12-31; older sections are historical snapshots.
+
+### GitHub / PR #94
+- PR #94 is open, draft, mergeable and unmerged. Branch `fix/btc-network-provenance-gating`; head `f529424030a7c73bd7081975d1e8d64b066afcc5`; base main `63966cd6796c3f6d9fe410b590fc7fec4e3bb3e2`.
+- All five workflows now passed on this exact head on 2026-12-30: CI run `52704319887`, CodeQL `52704319884`, Browser Smoke `52704319847`, isolated PostgreSQL recovery `52704319848`, Economic Validation `52704319845`. CI's live-production smoke job was skipped. Recovery exercised a disposable PostgreSQL container, not the production database.
+- The Economic Validation workflow job succeeded because it completed the validator and uploaded its report; the empirical forecast release gate inside the report is still BLOCKED.
+- Review API: zero submitted reviews and zero inline review threads. Independent review remains outstanding.
+
+### Railway / production logs
+- At 08:36 Europe/Vienna: API, PostgreSQL and fallback monitor all report healthy; zero active warnings/criticals, zero failed/crashed deployments in the last 24h, no pending work. Monitor last cron execution succeeded at 07:35:58 UTC.
+- API deployment remains `7d5bc66c-fed6-4259-bca6-bdc79462501e`, running main commit `63966cd6796c3f6d9fe410b590fc7fec4e3bb3e2`; PR #94 is not deployed.
+- The 24h HTTP 5xx query returned exactly six requests, all on 2026-12-30 19:56:48–19:56:50 UTC from the same client: `GET /api/v1/models` 503 twice, `GET /api/v1/hardware/adapters` 500, `GET /api/v1/hardware/device-profiles` 500, and `GET /api/v1/market` 502 twice. Runtime trace for the hardware adapter route reports `TypeError: list_adapters() missing 2 required positional arguments: 'db' and 'farm_id'`. This is a new confirmed live API defect; do not claim it is fixed by PR #94 without a matching regression test and current-head code evidence.
+- Separate error logs show automated sensitive-path reconnaissance (environment and PHP diagnostic paths) detected and rejected with 404s; no successful sensitive-file access is indicated by these events.
+- PostgreSQL remains on a 500 MB persistent volume. Recurring backups, PITR, a post-update production backup and a production-data restore drill remain unverified.
+
+### Latest economic validation — run 52704319845
+- Artifact `18222050808`, created 2026-12-30 07:38:34 UTC, expires 2027-01-01 07:38:33 UTC.
+- External observations: BTC price 8,550; network hashrate 8,550; difficulty 8,550.
+- For each international tariff reference scenario, joint genuine non-overlapping OOS pairs are 1h=18, 6h=2, 24h=0, 72h=0. The 1h joint skill is +38.312% but the lower 95% confidence bound is unavailable; 6h is +25.155% on two pairs; 24h/72h have no eligible joint estimate. All horizons remain blocked.
+- Independent diagnostics: BTC 1h 66 pairs, +3.835% skill, lower 95% CI -12.675%; GPU 1h 507 pairs, +37.193%, lower CI +26.549% (research-only). BTC 6h 6 pairs, -0.026%; GPU 6h 131 pairs, -131.202%. BTC 24h 1 pair, -0.521%; GPU 24h 31 pairs, -53.971%. BTC 72h 0 pairs; GPU 72h 8 pairs, +35.081% but under-sampled. Per-series GPU results do not replace the joint BTC+GPU release gate.
+- The validator's 1h joint result has 18 genuine pairs; the 6h result has 2; 24h and 72h have zero. The 5% MAE-skill threshold, positive lower 95% confidence bound, 100-pair minimum and no-persistence-fallback requirements remain unchanged.
+- Investment validation remains separate and unapproved: no verified realized GPU payouts, BTC pool settlements, all-in metered electricity invoices or settled battery outcomes were evidenced by this run.
+
+### Actions / release gates
+- Updated this checklist with today's verified evidence. No application code was changed, merged or deployed.
+- Keep `recommendation_only`, `hardware_write=false`, `autonomous_control=false`.
+- Before release: independent review; resolve the live hardware adapter 500 with regression coverage; verify all required SaaS/auth/tenant and email flows; prove recurring backup/PITR and production restore; gather real site-specific revenue/cost evidence; and keep all four empirical forecast horizons blocked until they independently pass the unchanged criteria.
+- No paid Railway backup/PITR feature was enabled. No trade, wallet, dispatch or hardware write was performed.
