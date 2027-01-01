@@ -495,11 +495,16 @@ def _select_btc_network_proxy(hashrate, difficulty, sources):
     if complete_positive_series(hashrate) and live_source_aligned:
         return list(hashrate), "network_hashrate"
 
-    if complete_positive_series(difficulty):
-        return list(difficulty), "btc_difficulty_proxy"
-
+    # Do not disguise a complete but mixed-provenance hashrate series as
+    # difficulty. Difficulty is a distinct, low-frequency metric, not a safe
+    # substitute for stale/backfilled intraday hashrate observations.
     if complete_positive_series(hashrate):
         return None, "non_live_hashrate_excluded"
+
+    # Keep difficulty as an explicit fallback only when no complete hashrate
+    # series exists.
+    if complete_positive_series(difficulty):
+        return list(difficulty), "btc_difficulty_proxy"
     return None, "unavailable"
 
 
