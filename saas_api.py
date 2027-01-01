@@ -466,49 +466,49 @@ def _vastai_l40s_offers(api_key, get_json, post_json):
 
 
 def _select_btc_network_proxy(hashrate, difficulty, sources):
-    """Use only genuinely live hashrate for high-frequency BTC features.
+    """Expose only provenance-verified live hashrate samples to rolling windows.
 
-    Daily backfilled Mempool buckets are useful historical context, but repeating
-    them across intraday snapshots creates false high-frequency observations.
-    A complete but mixed-provenance hashrate series is excluded rather than
-    silently replaced by low-frequency difficulty. Difficulty is only a fallback
-    when no complete hashrate series exists.
+    Historical/backfilled values remain masked. Structural candidates may use a
+    48-hour window only when every sample in that window is genuinely live.
     """
     import math
+
+    if not isinstance(hashrate, (list, tuple)) or not isinstance(sources, (list, tuple)):
+        return None, "unavailable"
+    if len(hashrate) != len(sources) or not hashrate:
+        return None, "unavailable"
+
+    masked = []
+    for value, source in zip(hashrate, sources):
+        try:
+            valid = value is not None and math.isfinite(float(value)) and float(value) > 0
+        except (TypeError, ValueError, OverflowError):
+            valid = False
+        masked.append(float(value) if source == "network_hashrate" and valid else None)
+
+    if any(value is not None for value in masked):
+        if all(value is not None for value in masked):
+            return masked, "network_hashrate"
+        return masked, "network_hashrate_live_windows"
+
+    # Do not disguise a daily/backfilled or unverified hashrate series as
+    # difficulty. Difficulty is a distinct, low-frequency metric.
+    hashrate_present = any(value is not None for value in hashrate)
+    if hashrate_present:
+        return None, "non_live_hashrate_excluded"
 
     def complete_positive_series(values):
         if not isinstance(values, (list, tuple)) or not values:
             return False
         try:
-            return all(
-                value is not None and math.isfinite(float(value)) and float(value) > 0
-                for value in values
-            )
+            return all(value is not None and math.isfinite(float(value)) and float(value) > 0
+                       for value in values)
         except (TypeError, ValueError, OverflowError):
             return False
 
-    live_source_aligned = (
-        isinstance(sources, (list, tuple))
-        and isinstance(hashrate, (list, tuple))
-        and len(sources) == len(hashrate)
-        and all(source == "network_hashrate" for source in sources)
-    )
-    if complete_positive_series(hashrate) and live_source_aligned:
-        return list(hashrate), "network_hashrate"
-
-    # Do not disguise a complete but mixed-provenance hashrate series as
-    # difficulty. Difficulty is a distinct, low-frequency metric, not a safe
-    # substitute for stale/backfilled intraday hashrate observations.
-    if complete_positive_series(hashrate):
-        return None, "non_live_hashrate_excluded"
-
-    # Keep difficulty as an explicit fallback only when no complete hashrate
-    # series exists.
     if complete_positive_series(difficulty):
         return list(difficulty), "btc_difficulty_proxy"
     return None, "unavailable"
-
-
 def _install_models_route_guard(app):
     """Fail closed on legacy model and hardware registries until they are trusted.
 
@@ -2613,14 +2613,19 @@ def install(app):
         import statistics
         direct_names=("recent_mean","last_value","trend","mean_24","median_24",
                       "seasonal_24h","seasonal_168h","ewma_02","ewma_05")
+        interval=max(1.0,float(interval_seconds))
+        recent_steps=max(2,int(round(48.0*3600.0/interval)))
+        current_network_window=(network_values[-recent_steps:]
+            if isinstance(network_values,(list,tuple)) else ())
         exogenous_ready=(btc_price_values is not None and network_values is not None
             and len(btc_price_values)==len(values) and len(network_values)==len(values)
             and all(v is not None and math.isfinite(float(v)) and float(v)>0 for v in btc_price_values)
-            and all(v is not None and math.isfinite(float(v)) and float(v)>0 for v in network_values))
+            and len(current_network_window)==recent_steps
+            and all(v is not None and math.isfinite(float(v)) and float(v)>0
+                    for v in current_network_window))
         structural_names=("btc_price_network_structural","btc_price_trend_network_hold")
         names=direct_names+(structural_names if exogenous_ready else ())
         fallback={name:(1.0 if name=="last_value" else 0.0) for name in names}
-        interval=max(1.0,float(interval_seconds))
         # Non-seasonal candidates need 48h of context; the 168h seasonal
         # candidate remains a persistence fallback until a full week exists.
         minimum_feature_history_steps=max(2,int(round(48.0*3600.0/interval)))
