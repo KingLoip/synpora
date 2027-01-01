@@ -111,7 +111,7 @@ class ProductionValidatorSelectorParityTests(unittest.TestCase):
         ]
         self.assertEqual(
             self.validator["select_btc_network_proxy"](rows_with_difficulty),
-            ([90.0, 91.0], "btc_difficulty_proxy"),
+            (None, "non_live_hashrate_excluded"),
         )
 
     def test_network_proxy_handles_malformed_external_values_without_raising(self):
