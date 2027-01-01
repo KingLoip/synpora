@@ -1,5 +1,41 @@
 # SYNPORA production acceptance checklist
 
+## Current release status — 2027-01-01
+
+**Decision: HOLD — no production release approval.** Keep `recommendation_only`, `hardware_write=false` and `autonomous_control=false`.
+
+### Fresh GitHub verification (2027-01-01)
+- PR #94 is still open, draft and unmerged. Current head: `cb90ab820965865e612024350d3b86395bb49200`; base: `63966cd6796c3f6d9fe410b590fc7fec4e3bb3e2`.
+- All five workflows passed on the exact current PR head: Browser Smoke `52924830654`, CodeQL `52924830664`, isolated PostgreSQL Recovery `52924830671`, SYNPORA CI `52924830788`, Economic Validation `52924830617`. The CI job's live-production smoke step was skipped; the recovery test remains isolated and is not a production-data restore.
+- Review API still reports zero submitted reviews and zero inline review threads. Independent review remains missing.
+
+### Fresh Railway production verification (2027-01-01 07:49 UTC)
+- Three services are healthy: API online (1/1), PostgreSQL online (1/1), fallback monitor latest cron succeeded at 07:45:24 UTC. Zero active warnings/criticals, zero recent failed deployments in the last 24h, no pending work.
+- API deployment remains `7d5bc66c-fed6-4259-bca6-bdc79462501e`, created 2026-11-22, from main commit `63966cd6796c3f6d9fe410b590fc7fec4e3bb3e2`. PR #94 is not deployed.
+- RailQL search from 2026-12-31 07:45 UTC through 2027-01-01 07:49 UTC returned zero API HTTP 5xx rows and zero API error-level log rows. This is a one-day observation only, not a long-term reliability claim.
+- PostgreSQL still has a 500 MB persistent volume. Recurring backups, PITR, post-update backup and production-data restore remain unverified.
+
+### Latest economic validation artifact
+Run `52924830617`, artifact `18312428431`, generated 2026-12-31 07:39:37 UTC; artifact retained until 2027-01-02 07:41 UTC.
+- History: 10,000 received, 1,340 rejected/duplicate, 8,660 usable external observations; median gap 12.04 minutes, p90 15.24 minutes.
+- Critical data-provider issue: network hashrate history reports `unavailable:URLError`, only 4 observations backfilled, and 0 points received from the configured Mempool endpoint in this run. Provenance/freshness gating must remain fail-closed.
+- Joint genuine non-overlapping model pairs: 1h=18, 6h=2, 24h=0, 72h=0. All horizons remain ineligible. 1h skill +38.312% and 6h +25.155% are tiny-sample diagnostics, not release evidence. No lower 95% confidence bound is available for the 1h joint sample.
+- The global independent paired-bootstrap diagnostic has 1,974 pairs but reports -22.342% MAE skill versus persistence and `low_information_single_strategy_dominance`; AI Compute is selected in all 1,974 cases. This is not a successful strategy-selection validation.
+- Investment readiness remains `not_investment_validated`. The artifact explicitly says realized cashflow is not validated; actual GPU bookings/payouts, BTC pool settlements, metered all-in electricity/export, capex/financing, operating costs and battery meter evidence are missing. Zero-capex defaults and illustrative tariff/export/battery values are not investment inputs.
+
+### Release blockers and invariants
+1. Independent review of PR #94 and resolution of findings.
+2. Keep the forecast gate unchanged: every horizon independently needs at least 100 genuine non-overlapping OOS pairs, at least 5% MAE skill over persistence, positive lower 95% confidence bound, no persistence fallback, and no negative/unavailable strategy result.
+3. Investigate and restore reliable network-hashrate collection; verify source provenance, timestamp alignment and freshness without relaxing thresholds.
+4. Verify email delivery/one-time verification, durable tenant-safe persistence, controlled restart/recovery, sustained collector reliability, recurring backups/PITR and a production-data restore.
+5. Supply actual settled GPU/BTC revenue, metered energy/export, site tariff, capex/financing and operating-cost evidence.
+6. Obtain explicit cost approval before paid Railway backup/PITR.
+
+Do not merge/deploy or enable dispatch, trading, wallet transactions or hardware writes while any gate remains open.
+
+---
+
+
 ## Current release status — 2026-12-29
 
 **Decision: HOLD — not approved for full production release, investment use, automated trading or hardware dispatch.** Keep `recommendation_only`, `hardware_write=false` and `autonomous_control=false`.
