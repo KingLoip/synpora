@@ -515,8 +515,12 @@ class EconomicValidationTests(unittest.TestCase):
         values, source = MODULE.select_btc_network_proxy(rows)
         self.assertEqual(source, "btc_difficulty_proxy")
         self.assertEqual(values, [100.0 + i for i in range(40)])
-        rows[0]["network_hashrate"] = 500.0
-        values, source = MODULE.select_btc_network_proxy(rows)
+        mixed_hashrate = [
+            {"network_hashrate": 500.0 + i, "btc_difficulty": 100.0 + i,
+             "network_hashrate_source": "network_hashrate" if i else "mempool_daily_hashrate_history"}
+            for i in range(40)
+        ]
+        values, source = MODULE.select_btc_network_proxy(mixed_hashrate)
         self.assertIsNone(values)
         self.assertEqual(source, "non_live_hashrate_excluded")
         # Live hashrate must carry explicit source provenance; an absent
