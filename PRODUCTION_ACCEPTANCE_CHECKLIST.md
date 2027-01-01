@@ -1,3 +1,33 @@
+## Latest verification — 2027-01-01 19:49 UTC
+
+**Decision: HOLD — no production release approval.** PR #94 remains open, draft and unmerged. Exact verified head: `f6e866217c2c6b08c490e4436445ff235dcc1208`. Production API remains on main commit `63966cd6796c3f6d9fe410b590fc7fec4e3bb3e2`; no merge or deployment was performed.
+
+### GitHub checks on exact head
+All five workflows completed successfully:
+- Economic Validation `53189831870` — success; artifact `18422300496`.
+- Isolated PostgreSQL Recovery `53189831761` — success.
+- SYNPORA CI `53189831792` — success.
+- Browser Smoke `53189831783` — success.
+- CodeQL `53189831784` — success.
+These are workflow execution results, not release-gate approval. Independent review remains outstanding.
+
+### Economic Validation — report generated 2027-01-01 19:44:23 UTC
+- 10,000 observations received; 1,224 rejected/duplicate; 8,776 usable external observations. Median interval 12.03 minutes; p90 15.07 minutes. Last market observation: 19:31:10 UTC.
+- Across all four illustrative international tariff scenarios, joint production-corrected non-overlapping OOS results are identical:
+  - 1h: 19 genuine model pairs; MAE skill +72.9815%; 1,596 persistence fallback pairs.
+  - 6h: 5 genuine model pairs; MAE skill −3,777.0852%; 277 persistence fallback pairs.
+  - 24h: 1 genuine model pair; MAE skill −11,194.1087%; 71 persistence fallback pairs.
+  - 72h: 0 genuine model pairs; skill unavailable; 24 persistence fallback pairs.
+- Every horizon remains ineligible. Joint confidence intervals remain unavailable because there are too few genuine pairs. The 1h percentage is not reliable release evidence at n=19.
+- BTC 1h selector diagnostics remain weak: 66 accepted, 338 persistence-best, 245 holdout-instability rejections, and 937 below-5%-skill rejections. Structural BTC price/network mean holdout skill is −0.1657%; the network-hold candidate is −0.5853%; EWMA 0.5 is +1.1782%, below the 5% threshold.
+- AI Compute 1h independent diagnostic remains +43.0937% skill over 510 pairs with lower 95% bound +30.6879%, but it does not validate the joint selector. AI Compute 6h remains −154.243% over 148 pairs.
+- Investment readiness remains `not_investment_validated`; real GPU/BTC settlements, metered energy/export, capex/financing, and operating-cost evidence are missing.
+
+### Release decision and safety
+Keep `recommendation_only`, `hardware_write=false`, and `autonomous_control=false`. No merge/deployment, hardware write, trade or wallet action. Mandatory gates remain independent review, adequate horizon-specific OOS evidence, sustained provenance-verified hash-rate collection, verified email and tenant-safe persistence/recovery, recurring backup/PITR plus production restore, and actual settlement/cost evidence. No paid backup/PITR feature is enabled without explicit cost approval.
+
+---
+
 ## Latest verification — 2027-01-01 19:36 UTC
 
 **Decision: HOLD — no production release approval.** PR #94 remains open, draft and unmerged. Latest verified head: `b2416387f66abcdda93af10166252b963dd4700d`. Production API remains on main commit `63966cd6796c3f6d9fe410b590fc7fec4e3bb3e2`; no merge or deployment was performed.
