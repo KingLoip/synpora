@@ -75,7 +75,7 @@ class ProductionValidatorSelectorParityTests(unittest.TestCase):
         self.assertEqual(self.production["_select_btc_network_proxy"](live, difficulty, sources), expected)
         self.assertEqual(self.validator["_select_btc_network_proxy"](live, difficulty, sources), expected)
 
-    def test_network_proxy_uses_difficulty_instead_of_daily_or_mixed_hashrate(self):
+    def test_network_proxy_excludes_daily_or_mixed_hashrate_even_with_difficulty(self):
         daily = [500.0, 500.0, 501.0]
         difficulty = [90.0, 90.0, 91.0]
         cases = (
@@ -84,7 +84,7 @@ class ProductionValidatorSelectorParityTests(unittest.TestCase):
         )
         for sources in cases:
             with self.subTest(sources=sources):
-                expected = (difficulty, "btc_difficulty_proxy")
+                expected = (None, "non_live_hashrate_excluded")
                 self.assertEqual(self.production["_select_btc_network_proxy"](daily, difficulty, sources), expected)
                 self.assertEqual(self.validator["_select_btc_network_proxy"](daily, difficulty, sources), expected)
 
@@ -103,8 +103,8 @@ class ProductionValidatorSelectorParityTests(unittest.TestCase):
         expected = (None, "non_live_hashrate_excluded")
         self.assertEqual(self.validator["select_btc_network_proxy"](rows), expected)
 
-        # A complete difficulty series remains a safe fallback when provenance
-        # is missing; the unverified hashrate must not be used.
+        # A complete but unverified hashrate series must not be replaced by
+        # difficulty, because that would disguise the provenance failure.
         rows_with_difficulty = [
             {"network_hashrate": 500.0, "btc_difficulty": 90.0},
             {"network_hashrate": 501.0, "btc_difficulty": 91.0},
@@ -119,7 +119,7 @@ class ProductionValidatorSelectorParityTests(unittest.TestCase):
             (["bad", 501.0], [90.0, 91.0], ["network_hashrate"] * 2,
              ([90.0, 91.0], "btc_difficulty_proxy")),
             ([500.0, 501.0], [90.0, 91.0], ["network_hashrate", []],
-             ([90.0, 91.0], "btc_difficulty_proxy")),
+             (None, "non_live_hashrate_excluded")),
             ([500.0, 501.0], ["nan", float("inf")],
              ["mempool_daily_hashrate_history"] * 2,
              (None, "non_live_hashrate_excluded")),
