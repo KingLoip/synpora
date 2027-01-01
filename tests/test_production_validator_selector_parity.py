@@ -79,12 +79,12 @@ class ProductionValidatorSelectorParityTests(unittest.TestCase):
         daily = [500.0, 500.0, 501.0]
         difficulty = [90.0, 90.0, 91.0]
         cases = (
-            ["mempool_daily_hashrate_history"] * 3,
-            ["network_hashrate", "mempool_daily_hashrate_history", "network_hashrate"],
+            (["mempool_daily_hashrate_history"] * 3, (None, "non_live_hashrate_excluded")),
+            (["network_hashrate", "mempool_daily_hashrate_history", "network_hashrate"],
+             ([500.0, None, 501.0], "network_hashrate_live_windows")),
         )
-        for sources in cases:
+        for sources, expected in cases:
             with self.subTest(sources=sources):
-                expected = (None, "non_live_hashrate_excluded")
                 self.assertEqual(self.production["_select_btc_network_proxy"](daily, difficulty, sources), expected)
                 self.assertEqual(self.validator["_select_btc_network_proxy"](daily, difficulty, sources), expected)
 
