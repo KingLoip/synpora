@@ -625,7 +625,14 @@ def _select_btc_network_proxy(hashrate, difficulty, sources):
 
     # Do not disguise a daily/backfilled or unverified hashrate series as
     # difficulty. Difficulty is a distinct, low-frequency metric.
-    hashrate_present = any(value is not None for value in hashrate)
+    hashrate_present = False
+    for value in hashrate:
+        try:
+            if value is not None and math.isfinite(float(value)) and float(value) > 0:
+                hashrate_present = True
+                break
+        except (TypeError, ValueError, OverflowError):
+            continue
     if hashrate_present:
         return None, "non_live_hashrate_excluded"
 
