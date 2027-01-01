@@ -470,8 +470,9 @@ def _select_btc_network_proxy(hashrate, difficulty, sources):
 
     Daily backfilled Mempool buckets are useful historical context, but repeating
     them across intraday snapshots creates false high-frequency observations.
-    Prefer a complete difficulty proxy when the hashrate series is backfilled or
-    mixed; otherwise disable the exogenous structural candidates.
+    A complete but mixed-provenance hashrate series is excluded rather than
+    silently replaced by low-frequency difficulty. Difficulty is only a fallback
+    when no complete hashrate series exists.
     """
     import math
 
