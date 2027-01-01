@@ -1,3 +1,31 @@
+## Latest verification — 2027-01-01 19:36 UTC
+
+**Decision: HOLD — no production release approval.** PR #94 remains open, draft and unmerged. Latest verified head: `b2416387f66abcdda93af10166252b963dd4700d`. Production API remains on main commit `63966cd6796c3f6d9fe410b590fc7fec4e3bb3e2`; no merge or deployment was performed.
+
+### GitHub checks on exact head
+All five workflows completed successfully on `b2416387f66abcdda93af10166252b963dd4700d`:
+- Browser Smoke `53188428038` — success.
+- Isolated PostgreSQL Recovery `53188428014` — success.
+- SYNPORA CI `53188428006` — success.
+- CodeQL `53188427977` — success.
+- Economic Validation `53188427994` — success; artifact `18421715097`.
+These are technical workflow successes, not economic forecast approval. Independent review remains outstanding.
+
+### Economic Validation — report generated 2027-01-01 19:32:38 UTC
+- 10,000 observations received; 1,224 rejected/duplicate; 8,776 usable external observations. Median interval 12.03 minutes; p90 15.07 minutes.
+- Moderate international reference, joint production-corrected non-overlapping OOS:
+  - 1h: 19 genuine pairs; MAE skill +72.9815%; 1,596 persistence fallback pairs.
+  - 6h: 5 genuine pairs; MAE skill −3,777.0852%; 277 fallback pairs.
+  - 24h: 1 genuine pair; MAE skill −11,194.1087%; 71 fallback pairs.
+  - 72h: 0 genuine pairs; skill unavailable; 24 fallback pairs.
+- All four horizons remain ineligible. No joint-horizon 95% confidence intervals could be computed (0 bootstrap replicates); 1h's large positive percentage is not release evidence with 19 pairs.
+- Investment readiness remains `not_investment_validated`. Missing evidence: actual GPU bookings/occupancy/settled payouts, BTC pool settlements/fees, metered all-in energy/export invoices, hardware invoices/installation/financing, operating/maintenance/facility costs/taxes/insurance, and battery meter/degradation data.
+
+### Decision and safeguards
+Keep `recommendation_only`, `hardware_write=false`, and `autonomous_control=false`. Do not merge or deploy. Mandatory gates remain independent review, adequate horizon-specific OOS evidence, sustained provenance-verified hash-rate collection, verified email and tenant-safe persistence/recovery, recurring backup/PITR plus production restore, and actual settlement/cost evidence. No paid backup/PITR feature is enabled without explicit cost approval.
+
+---
+
 # SYNPORA production acceptance checklist
 
 ## Latest verification — 2027-01-01 19:32 UTC
