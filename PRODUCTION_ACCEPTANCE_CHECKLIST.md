@@ -1,5 +1,44 @@
 # SYNPORA production acceptance checklist
 
+## Latest verification — 2027-01-01 19:25 UTC
+
+**Decision: HOLD — no production release approval.** PR #94 remains open, draft, mergeable and unmerged. Branch head verified as `67e8b0a5d6c9a2296b2adc84ec0956da7a1106ef`, 94 commits ahead of main and 0 behind. Production remains on main commit `63966cd6796c3f6d9fe410b590fc7fec4e3bb3e2`; no merge or deployment was performed.
+
+### GitHub checks on the exact branch head
+- SYNPORA CI: success — run `53187025569`.
+- CodeQL: success — run `53187025797`.
+- Isolated PostgreSQL Recovery: success — run `53187025599`.
+- Browser Smoke: success — run `53187025640`.
+- Economic Validation report generation: success — run `53187025557`, artifact `18419044882`.
+- Independent review remains absent: zero submitted reviews and zero inline review threads. Passing workflows do not replace independent review.
+
+### Economic Validation — latest report
+Generated 2027-01-01 19:23 UTC from 8,775 usable external observations (10,000 received; 1,225 rejected/duplicate). Median collection interval 12.03 minutes; p90 15.07 minutes. Source timestamp gate applied; zero stale BTC/GPU source observation pairs.
+
+Moderate international reference scenario, joint production-corrected non-overlapping OOS:
+- 1h: 19 genuine pairs; MAE skill +72.9815%; 1,596 persistence fallback pairs; no bootstrap CI (0 replicates).
+- 6h: 5 genuine pairs; MAE skill −3,777.0852%; 276 fallback pairs; no bootstrap CI.
+- 24h: 1 genuine pair; MAE skill −11,194.1087%; 71 fallback pairs; no bootstrap CI.
+- 72h: 0 genuine pairs; skill unavailable; 24 fallback pairs; no bootstrap CI.
+- All four horizons remain ineligible. Large positive/negative percentages with tiny samples are not release evidence.
+
+Independent strategy diagnostics: AI Compute 1h has 510 pairs and +43.0937% skill with positive lower 95% bound (+30.6879%), but this is a per-strategy diagnostic and does not validate the joint selector. AI Compute 6h has 148 pairs and −154.243% skill; 24h has 35 pairs; 72h has 8 pairs. BTC Mining 1h has 66 pairs and −17.8616% skill; 6h has 10 pairs and +3.4064%; 24h has 2 pairs and −42.9805%; 72h has 1 pair and −3.2435%. The joint selector still has extensive persistence fallbacks. The rolling live-hashrate window change preserves eligible live windows but has not produced a valid BTC Mining forecast.
+
+Investment readiness remains `not_investment_validated`: realized GPU bookings/payouts, BTC pool settlements, metered all-in electricity/export, hardware invoices/financing, operating costs and battery meter/degradation evidence remain missing.
+
+### Release blockers and invariants
+1. Independent review of PR #94; resolve findings and rerun checks on the final head.
+2. Every required horizon must independently reach at least 100 genuine non-overlapping OOS pairs, at least 5% MAE skill over persistence, a positive lower 95% confidence bound, no persistence fallback, and no negative/unavailable strategy result.
+3. Continue sustained provenance-verified hash-rate collection; preserve freshness and timestamp alignment.
+4. Verify email delivery/one-time verification, tenant-safe persistence, restart/recovery, recurring backups/PITR and production-data restore.
+5. Supply actual settled GPU/BTC revenue, metered energy/export, site tariff, capex/financing and operating-cost evidence.
+6. Obtain explicit cost approval before paid Railway backup/PITR.
+
+Do not merge/deploy or enable autonomous dispatch, trading, wallet transactions or hardware writes while any gate remains open.
+
+---
+
+
 ## Latest verification — 2027-01-01 19:05 UTC
 
 **Decision: HOLD — no production release approval.** This section supersedes earlier 2027-01-01 forecast and runtime measurements. Earlier sections are retained as historical evidence.
