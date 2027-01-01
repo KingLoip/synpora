@@ -1,5 +1,49 @@
 # SYNPORA production acceptance checklist
 
+## Latest verification — 2027-01-01 19:05 UTC
+
+**Decision: HOLD — no production release approval.** This section supersedes earlier 2027-01-01 forecast and runtime measurements. Earlier sections are retained as historical evidence.
+
+### GitHub / PR #94
+- PR #94 remains open, draft and unmerged. Branch `fix/btc-network-provenance-gating`; main base `63966cd6796c3f6d9fe410b590fc7fec4e3bb3e2`. Branch is 75 commits ahead and 0 behind.
+- Current head: `eda467ae2f0b9e9332393ecc0ad1b0b477a76ea7`.
+- All five workflows passed on this exact head: Browser Smoke `53184528994`, isolated PostgreSQL Recovery `53184528998`, CodeQL `53184529009`, SYNPORA CI `53184529056`, Economic Validation `53184529006`.
+- SYNPORA CI's live-production smoke step was skipped. PostgreSQL recovery used an isolated test database, not production data. Economic Validation job success means report generation completed; it does not mean the forecast gate passed.
+- Independent review remains absent: zero submitted reviews and zero inline review threads.
+
+### Railway production — 2027-01-01 19:05 UTC
+- API, PostgreSQL and fallback monitor are healthy; zero active warnings/criticals, zero recent failed deployments, no pending work. Monitor cron latest execution succeeded at 19:00:48 UTC.
+- API deployment `7d5bc66c-fed6-4259-bca6-bdc79462501e` still runs main commit `63966cd6796c3f6d9fe410b590fc7fec4e3bb3e2`; PR code is not live.
+- The full-day RailQL sample still contains the six 5xx requests from 10:54:54–10:54:55 UTC, all from one client: two model-registry 503s, two hardware catalogue 500s and two legacy market-route 502s. The hardware traceback confirms missing `list_profiles`. No additional API 5xx rows were returned through 19:05 UTC. The PR contains guarded hardware/model routes and a market compatibility alias, not yet deployed.
+- PostgreSQL has a 500 MB persistent volume. Recurring backups, PITR and a production-data restore remain unverified.
+
+### Latest economic validation — run 53184529006 / artifact 18418754264
+Generated 2027-01-01 19:00:42 UTC; artifact retained until 2027-01-03 19:02:05 UTC.
+- 10,000 observations received; 1,226 rejected/duplicate; 8,774 usable external observations. Median interval 12.03 minutes; p90 15.07 minutes.
+- Mempool history status `available`: 365 daily points received and 2,798 observations backfilled. Source timestamp gate applied; zero stale BTC/GPU source observation pairs were reported.
+- Joint production-corrected OOS validation (non-overlapping windows):
+  - 1h: 19 genuine pairs; MAE skill −1.2413%; 1,605 persistence fallbacks; not eligible.
+  - 6h: 4 genuine pairs; MAE skill +95.2916%; 277 persistence fallbacks; not eligible because the sample is far below 100.
+  - 24h: 0 genuine pairs; 72 persistence fallbacks; not eligible.
+  - 72h: 0 genuine pairs; 24 persistence fallbacks; not eligible.
+- Independent AI Compute diagnostics: 1h = 526 pairs, +33.941% MAE skill vs persistence, per-strategy diagnostic marked eligible; 6h = 123 pairs, −55.602%; 24h = 29 pairs, +43.619% but under-sampled; 72h = 3 pairs, +58.701% but under-sampled. These do not validate the joint selector or BTC Mining. Independent BTC Mining diagnostics: 1h = 62 pairs, −7.635%; 6h = 8 pairs, −6.603%; 24h/72h = 0 pairs.
+- Calibration correction weights remain zero for AI Compute, BTC Mining, Battery and Grid; the calibrator requires at least 24 prior pairs before a non-zero correction. The joint forecast gate reports observed MAE skill 0.0% and remains blocked against the required 5% skill and 100-pair minimum.
+- Independent paired bootstrap: 1,974 pairs; −22.384% MAE skill vs persistence; AI Compute chosen in all 1,974 cases; status `low_information_single_strategy_dominance`. This is not validated strategy selection.
+- Investment readiness remains `not_investment_validated`. Actual GPU bookings/payouts, BTC pool settlements, metered all-in electricity/export, capex/financing, maintenance/overhead, taxes/insurance and battery meter evidence remain missing. Zero-cost defaults and illustrative tariff/export values are not investment inputs.
+
+### Release blockers and invariants
+1. Independent review of PR #94; resolve findings and rerun checks on the final head.
+2. Keep the forecast gate unchanged: each required horizon independently needs at least 100 genuine non-overlapping OOS pairs, at least 5% MAE skill over persistence, a positive lower 95% confidence bound, no persistence fallback, and no negative/unavailable strategy result.
+3. Continue sustained hashrate provider monitoring and preserve provenance/freshness/time-alignment checks.
+4. Verify email delivery/one-time verification, tenant-safe persistence, restart/recovery, sustained collector reliability, recurring backups/PITR and production-data restore.
+5. Supply actual settled GPU/BTC revenue, metered energy/export, site tariff, capex/financing and operating-cost evidence.
+6. Obtain explicit cost approval before paid Railway backup/PITR.
+
+Do not merge/deploy or enable autonomous dispatch, trading, wallet transactions or hardware writes while any gate remains open.
+
+---
+
+
 ## Evening verification — 2027-01-01 18:58 UTC
 
 **Decision: HOLD — no production release approval.** This is a new live check. Earlier dated sections remain historical evidence; they are not today's current measurements.
