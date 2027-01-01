@@ -1,5 +1,57 @@
 # SYNPORA production acceptance checklist
 
+## Latest verification — 2027-01-01 19:32 UTC
+
+**Decision: HOLD — no production release approval.** PR #94 is open, draft, mergeable and unmerged. Current head `1f0a4d0a79b4f8242e71120390688ebc326cb758`; production API remains on main commit `63966cd6796c3f6d9fe410b590fc7fec4e3bb3e2`. No merge or deployment was performed.
+
+### GitHub checks
+All five workflows completed successfully on the current PR head:
+- SYNPORA CI `53187864664` — success.
+- CodeQL `53187864707` — success.
+- Isolated PostgreSQL Recovery `53187864650` — success.
+- Browser Smoke `53187864657` — success.
+- Economic Validation `53187864682` — success; report artifact `18421067807`.
+Independent review remains absent: zero submitted reviews and zero inline review threads.
+
+### Latest Economic Validation — 19:28 UTC
+- 10,000 observations received; 1,225 rejected/duplicate; 8,775 usable external observations. Median interval 12.03 minutes; p90 15.07 minutes.
+- Mempool daily history: 365 points; 2,797 backfilled observations. Timestamp alignment uses the latest completed daily bucket at or before each observation, maximum age 36h, no look-ahead.
+- Moderate international reference, joint production-corrected non-overlapping OOS:
+  - 1h: 19 genuine pairs; MAE skill +72.9815%; 1,596 persistence fallback pairs.
+  - 6h: 5 genuine pairs; MAE skill −3,777.0852%; 276 fallback pairs.
+  - 24h: 1 genuine pair; MAE skill −11,194.1087%; 71 fallback pairs.
+  - 72h: 0 genuine pairs; skill unavailable; 24 fallback pairs.
+- All four horizons remain ineligible. No joint-horizon bootstrap confidence intervals were available because the sample sizes were too small.
+- 1h BTC selector: 66 accepted candidates from 1,586 origins; 338 persistence-best; 245 holdout-block-instability; 937 below-5%-skill rejections. Best-candidate holdout skill: structural BTC price/network −0.1657%; BTC price/network hold −0.5853%; EWMA 0.5 +1.1782%. None reaches the 5% holdout threshold consistently.
+- 1h GPU selector: 510 accepted; median-24 holdout skill +29.7311%. Despite this internal selector result, joint OOS has only 19 pairs; independent 6h AI Compute OOS has 148 pairs but −154.243% skill. Do not treat in-selector holdout as outer OOS success.
+- Independent paired bootstrap: 1,974 pairs; MAE skill −22.1179%; AI Compute selected in all pairs; status `low_information_single_strategy_dominance`, not validated strategy selection.
+- Investment readiness remains `not_investment_validated`: no actual GPU bookings/settled payouts, BTC pool settlements, metered site energy/export, hardware capex/financing, operating-cost or battery meter/degradation evidence.
+
+### Runtime — Railway production
+Live environment status at 19:32 UTC:
+- API `synpora`: online, deployment `7d5bc66c-fed6-4259-bca6-bdc79462501e`.
+- PostgreSQL: online.
+- Fallback monitor: latest cron succeeded at 19:30:33 UTC.
+- 0 recent failures, 0 warnings, 0 criticals, 0 pending work.
+- Production API remains on main commit `63966cd6796c3f6d9fe410b590fc7fec4e3bb3e2`; PR changes are not deployed.
+- Recurring backups/PITR and production-data restore remain unverified. Historical hardware `list_profiles` and legacy market-route fixes are still branch-only.
+
+### Next technical focus
+The BTC candidate family is now provenance-gated and correctly fails closed, but the latest empirical selector evidence shows that its predictive signal is weak: the BTC structural candidate and the best EWMA candidate both fail the untouched holdout acceptance threshold. The next model work must focus on new, independently justified features or a simpler BTC hashprice baseline, with walk-forward testing and no threshold relaxation. The GPU 6h outer OOS negative result also requires investigation rather than promotion of its positive internal holdout metric.
+
+### Mandatory release gates
+1. Independent review of PR #94; resolve findings and rerun checks on the final head.
+2. Every required horizon independently: at least 100 genuine non-overlapping OOS pairs, at least 5% MAE skill over persistence, positive lower 95% confidence bound, no persistence fallback, and no negative/unavailable strategy result.
+3. Sustained provenance-verified hash-rate collection.
+4. Verified email/one-time verification, tenant-safe persistence, restart/recovery, recurring backups/PITR and production-data restore.
+5. Actual GPU/BTC settlements, metered site energy/export, tariff, capex/financing and operating-cost evidence.
+6. Explicit cost approval before paid Railway backup/PITR.
+
+Do not merge/deploy or enable autonomous dispatch, trading, wallet transactions or hardware writes while any gate remains open.
+
+---
+
+
 ## Latest verification — 2027-01-01 19:25 UTC
 
 **Decision: HOLD — no production release approval.** PR #94 remains open, draft, mergeable and unmerged. Branch head verified as `67e8b0a5d6c9a2296b2adc84ec0956da7a1106ef`, 94 commits ahead of main and 0 behind. Production remains on main commit `63966cd6796c3f6d9fe410b590fc7fec4e3bb3e2`; no merge or deployment was performed.
