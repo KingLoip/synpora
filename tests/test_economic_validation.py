@@ -543,6 +543,29 @@ class EconomicValidationTests(unittest.TestCase):
             diagnostics=diagnostics, network_source="btc_difficulty_proxy")
         self.assertEqual(diagnostics["network_proxy_source"], "btc_difficulty_proxy")
 
+    def test_btc_structural_candidates_use_only_fully_live_rolling_windows(self):
+        values = [10.0 + 0.001 * i + 0.2 * math.sin(i / 13.0) for i in range(5000)]
+        prices = [60000.0 * math.exp(0.0001 * i + 0.01 * math.sin(i / 25.0))
+                  for i in range(5000)]
+        network = [None] * 1000 + [1000.0 + 0.01 * i for i in range(4000)]
+        diagnostics = {}
+        MODULE.corrected_forecast_weights(
+            values, sample_steps=12, interval_seconds=300, log_scale=True,
+            btc_price_values=prices, network_values=network,
+            diagnostics=diagnostics, network_source="network_hashrate_live_windows")
+        self.assertEqual(diagnostics["network_proxy_source"], "network_hashrate_live_windows")
+        self.assertEqual(diagnostics["candidate_count"], 11)
+
+        # A single backfilled/missing point in the current 48-hour window
+        # disables the structural family for the current forecast origin.
+        network[-100] = None
+        diagnostics = {}
+        MODULE.corrected_forecast_weights(
+            values, sample_steps=12, interval_seconds=300, log_scale=True,
+            btc_price_values=prices, network_values=network,
+            diagnostics=diagnostics, network_source="network_hashrate_live_windows")
+        self.assertEqual(diagnostics["candidate_count"], 9)
+
     def test_release_blockers_explain_data_and_selector_failures_without_relaxing_gate(self):
         blockers = MODULE.forecast_release_blockers(
             pairs=0, skill=None, ci={"lower_95": None}, nonnegative=False,
