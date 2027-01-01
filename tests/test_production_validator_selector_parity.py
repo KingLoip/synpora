@@ -117,9 +117,9 @@ class ProductionValidatorSelectorParityTests(unittest.TestCase):
     def test_network_proxy_handles_malformed_external_values_without_raising(self):
         cases = (
             (["bad", 501.0], [90.0, 91.0], ["network_hashrate"] * 2,
-             ([90.0, 91.0], "btc_difficulty_proxy")),
+             ([None, 501.0], "network_hashrate_live_windows")),
             ([500.0, 501.0], [90.0, 91.0], ["network_hashrate", []],
-             (None, "non_live_hashrate_excluded")),
+             ([500.0, None], "network_hashrate_live_windows")),
             ([500.0, 501.0], ["nan", float("inf")],
              ["mempool_daily_hashrate_history"] * 2,
              (None, "non_live_hashrate_excluded")),
