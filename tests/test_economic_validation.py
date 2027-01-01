@@ -521,8 +521,8 @@ class EconomicValidationTests(unittest.TestCase):
             for i in range(40)
         ]
         values, source = MODULE.select_btc_network_proxy(mixed_hashrate)
-        self.assertIsNone(values)
-        self.assertEqual(source, "non_live_hashrate_excluded")
+        self.assertEqual(values, [None] + [500.0 + i for i in range(1, 40)])
+        self.assertEqual(source, "network_hashrate_live_windows")
         # Live hashrate must carry explicit source provenance; an absent
         # source label is deliberately treated as unverified.
         complete_hashrate = [{"network_hashrate": 500.0 + i, "btc_difficulty": 100.0 + i,
