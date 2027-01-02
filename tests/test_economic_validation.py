@@ -506,8 +506,8 @@ class EconomicValidationTests(unittest.TestCase):
             {"network_hashrate": 900.0, "network_hashrate_source": "mempool_daily_hashrate_history"},
         ]
         values, source = MODULE.select_btc_network_proxy(rows)
-        self.assertEqual(values, [950.0, 900.0])
-        self.assertEqual(source, "mixed_live_and_daily_hashrate_history")
+        self.assertEqual(values, [950.0, None])
+        self.assertEqual(source, "network_hashrate_live_windows")
 
     def test_btc_network_proxy_uses_difficulty_only_as_explicit_fallback(self):
         rows = [{"network_hashrate": None, "btc_difficulty": 100.0 + i}
@@ -515,10 +515,18 @@ class EconomicValidationTests(unittest.TestCase):
         values, source = MODULE.select_btc_network_proxy(rows)
         self.assertEqual(source, "btc_difficulty_proxy")
         self.assertEqual(values, [100.0 + i for i in range(40)])
-        rows[0]["network_hashrate"] = 500.0
-        values, source = MODULE.select_btc_network_proxy(rows)
-        self.assertEqual(source, "btc_difficulty_proxy")
-        complete_hashrate = [{"network_hashrate": 500.0 + i, "btc_difficulty": 100.0 + i}
+        mixed_hashrate = [
+            {"network_hashrate": 500.0 + i, "btc_difficulty": 100.0 + i,
+             "network_hashrate_source": "network_hashrate" if i else "mempool_daily_hashrate_history"}
+            for i in range(40)
+        ]
+        values, source = MODULE.select_btc_network_proxy(mixed_hashrate)
+        self.assertEqual(values, [None] + [500.0 + i for i in range(1, 40)])
+        self.assertEqual(source, "network_hashrate_live_windows")
+        # Live hashrate must carry explicit source provenance; an absent
+        # source label is deliberately treated as unverified.
+        complete_hashrate = [{"network_hashrate": 500.0 + i, "btc_difficulty": 100.0 + i,
+                              "network_hashrate_source": "network_hashrate"}
                              for i in range(40)]
         values, source = MODULE.select_btc_network_proxy(complete_hashrate)
         self.assertEqual(source, "network_hashrate")
@@ -534,6 +542,29 @@ class EconomicValidationTests(unittest.TestCase):
             btc_price_values=prices, network_values=difficulty,
             diagnostics=diagnostics, network_source="btc_difficulty_proxy")
         self.assertEqual(diagnostics["network_proxy_source"], "btc_difficulty_proxy")
+
+    def test_btc_structural_candidates_use_only_fully_live_rolling_windows(self):
+        values = [10.0 + 0.001 * i + 0.2 * math.sin(i / 13.0) for i in range(5000)]
+        prices = [60000.0 * math.exp(0.0001 * i + 0.01 * math.sin(i / 25.0))
+                  for i in range(5000)]
+        network = [None] * 1000 + [1000.0 + 0.01 * i for i in range(4000)]
+        diagnostics = {}
+        MODULE.corrected_forecast_weights(
+            values, sample_steps=12, interval_seconds=300, log_scale=True,
+            btc_price_values=prices, network_values=network,
+            diagnostics=diagnostics, network_source="network_hashrate_live_windows")
+        self.assertEqual(diagnostics["network_proxy_source"], "network_hashrate_live_windows")
+        self.assertEqual(diagnostics["candidate_count"], 11)
+
+        # A single backfilled/missing point in the current 48-hour window
+        # disables the structural family for the current forecast origin.
+        network[-100] = None
+        diagnostics = {}
+        MODULE.corrected_forecast_weights(
+            values, sample_steps=12, interval_seconds=300, log_scale=True,
+            btc_price_values=prices, network_values=network,
+            diagnostics=diagnostics, network_source="network_hashrate_live_windows")
+        self.assertEqual(diagnostics["candidate_count"], 9)
 
     def test_release_blockers_explain_data_and_selector_failures_without_relaxing_gate(self):
         blockers = MODULE.forecast_release_blockers(

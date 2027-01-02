@@ -3,10 +3,11 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from io import BytesIO
+from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
-from saas_api import _provider_request_json, _provider_error_label
+from saas_api import _provider_request_json, _provider_error_label, _frankfurter_eur_usd_observation
 
 
 def response(payload):
@@ -111,6 +112,108 @@ class ProviderRetryTests(unittest.TestCase):
         error = HTTPError("https://provider.example/data?token=secret", 429, "rate limited", {}, BytesIO(b"secret-body"))
         self.assertEqual(_provider_error_label(error), "HTTP 429")
         self.assertNotIn("secret", _provider_error_label(error))
+
+    def test_error_label_reports_not_found_status_without_response_body(self):
+        error = HTTPError("https://provider.example/data", 404, "not found", {}, BytesIO(b"provider details"))
+        self.assertEqual(_provider_error_label(error), "HTTP 404")
+        self.assertNotIn("provider details", _provider_error_label(error))
+
+
+
+class MarketHashpriceSourceContractTests(unittest.TestCase):
+    def test_hashprice_uses_documented_primary_without_unverified_stratum_fallback(self):
+        source = Path(__file__).resolve().parents[1] / "saas_api.py"
+        content = source.read_text(encoding="utf-8")
+        self.assertIn("https://pro.startmining.io/api/market-summary", content)
+        self.assertNotIn("https://stratumv2.com/api/hashprice", content)
+        self.assertIn("https://api.frankfurter.dev/v2/rate/eur/usd", content)
+
+
+class FrankfurterFallbackTests(unittest.TestCase):
+    NOW = datetime(2026, 12, 28, 12, 0, tzinfo=timezone.utc).timestamp()
+    ECB = "https://api.frankfurter.dev/v2/providers/ecb/rate/eur/usd"
+    BLENDED = "https://api.frankfurter.dev/v2/rate/eur/usd"
+
+    def fetcher(self, responses):
+        calls = []
+
+        def fetch(url, ttl_seconds=3600):
+            calls.append(url)
+            value = responses[url]
+            if isinstance(value, Exception):
+                raise value
+            return value
+
+        return fetch, calls
+
+    def test_prefers_fresh_ecb_rate(self):
+        fetch, calls = self.fetcher({
+            self.ECB: {"date": "2026-12-28", "rate": 1.07},
+            self.BLENDED: {"date": "2026-12-28", "rate": 1.08},
+        })
+        observation, errors = _frankfurter_eur_usd_observation(fetch, self.NOW)
+        self.assertEqual(observation["provider"], "Frankfurter ECB daily EUR/USD")
+        self.assertAlmostEqual(observation["value"], 1.07)
+        self.assertEqual(calls, [self.ECB])
+        self.assertEqual(errors, [])
+
+    def test_uses_fresh_blended_rate_when_ecb_fixing_is_stale(self):
+        fetch, calls = self.fetcher({
+            self.ECB: {"date": "2026-12-24", "rate": 1.06},
+            self.BLENDED: {"date": "2026-12-28", "rate": 1.08},
+        })
+        observation, errors = _frankfurter_eur_usd_observation(fetch, self.NOW)
+        self.assertEqual(observation["provider"], "Frankfurter blended multi-provider EUR/USD")
+        self.assertAlmostEqual(observation["value"], 1.08)
+        self.assertEqual(calls, [self.ECB, self.BLENDED])
+        self.assertEqual(errors, ["stale_or_invalid_observation"])
+
+    def test_rejects_stale_ecb_and_blended_rates(self):
+        fetch, calls = self.fetcher({
+            self.ECB: {"date": "2026-12-23", "rate": 1.06},
+            self.BLENDED: {"date": "2026-12-24", "rate": 1.08},
+        })
+        observation, errors = _frankfurter_eur_usd_observation(fetch, self.NOW)
+        self.assertIsNone(observation)
+        self.assertEqual(calls, [self.ECB, self.BLENDED])
+        self.assertEqual(errors, ["stale_or_invalid_observation", "stale_or_invalid_observation"])
+
+    def test_invalid_ecb_response_falls_back_to_valid_blended_rate(self):
+        fetch, calls = self.fetcher({
+            self.ECB: {"date": "2026-12-28", "rate": float("nan")},
+            self.BLENDED: {"date": "2026-12-28", "rate": 1.08},
+        })
+        observation, errors = _frankfurter_eur_usd_observation(fetch, self.NOW)
+        self.assertEqual(observation["provider"], "Frankfurter blended multi-provider EUR/USD")
+        self.assertEqual(calls, [self.ECB, self.BLENDED])
+        self.assertEqual(errors, ["stale_or_invalid_observation"])
+
+
+    def test_ecb_http_404_falls_back_to_fresh_blended_rate(self):
+        not_found = HTTPError(self.ECB, 404, "not found", {}, BytesIO(b""))
+        fetch, calls = self.fetcher({
+            self.ECB: not_found,
+            self.BLENDED: {"date": "2026-12-28", "rate": 1.08},
+        })
+        observation, errors = _frankfurter_eur_usd_observation(fetch, self.NOW)
+        self.assertEqual(observation["provider"], "Frankfurter blended multi-provider EUR/USD")
+        self.assertAlmostEqual(observation["value"], 1.08)
+        self.assertEqual(calls, [self.ECB, self.BLENDED])
+        self.assertEqual(errors, ["HTTP 404"])
+
+    def test_ecb_server_error_falls_back_to_fresh_blended_rate(self):
+        unavailable = HTTPError(self.ECB, 503, "unavailable", {}, BytesIO(b""))
+        fetch, calls = self.fetcher({
+            self.ECB: unavailable,
+            self.BLENDED: {"date": "2026-12-28", "rate": 1.08},
+        })
+        observation, errors = _frankfurter_eur_usd_observation(fetch, self.NOW)
+        self.assertEqual(observation["provider"], "Frankfurter blended multi-provider EUR/USD")
+        self.assertAlmostEqual(observation["value"], 1.08)
+        self.assertEqual(calls, [self.ECB, self.BLENDED])
+        self.assertEqual(errors, ["HTTP 503"])
+
+
 
 
 if __name__ == "__main__":

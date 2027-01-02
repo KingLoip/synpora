@@ -953,8 +953,8 @@ jobs:
           assert 'api.energy-charts.info/v2/price_current?bzn=AT' not in s
           assert 'Regional electricity prices are deliberately not fetched as global market data.' in s
           assert 'api.zarobit.com/api/v1/prices/current?gpu_model=L40S' in s
-          assert 'stratumv2.com/api/hashprice' in s
-          assert 'Stratum V2 hashprice API' in s
+          assert 'https://pro.startmining.io/api/market-summary' in s
+          assert 'stratumv2.com/api/hashprice' not in s
           assert 'attribute Zarobit' in s
           assert 'cloud.vast.ai/api/v0/bundles/' in s
           assert '"source_url"' in s and '"license":"CC BY 4.0; attribute Zarobit"' in s

@@ -597,26 +597,66 @@ def _btc_price_network_candidate(hashprice_values, price_values, network_values,
                * (current_network / predicted_network))
 
 
+def _select_btc_network_proxy(hashrate, difficulty, sources):
+    """Expose only provenance-verified live hashrate samples to rolling windows.
+
+    Historical/backfilled values remain masked. Structural candidates may use a
+    48-hour window only when every sample in that window is genuinely live.
+    """
+    import math
+
+    if not isinstance(hashrate, (list, tuple)) or not isinstance(sources, (list, tuple)):
+        return None, "unavailable"
+    if len(hashrate) != len(sources) or not hashrate:
+        return None, "unavailable"
+
+    masked = []
+    for value, source in zip(hashrate, sources):
+        try:
+            valid = value is not None and math.isfinite(float(value)) and float(value) > 0
+        except (TypeError, ValueError, OverflowError):
+            valid = False
+        masked.append(float(value) if source == "network_hashrate" and valid else None)
+
+    if any(value is not None for value in masked):
+        if all(value is not None for value in masked):
+            return masked, "network_hashrate"
+        return masked, "network_hashrate_live_windows"
+
+    # Do not disguise a daily/backfilled or unverified hashrate series as
+    # difficulty. Difficulty is a distinct, low-frequency metric.
+    hashrate_present = False
+    for value in hashrate:
+        try:
+            if value is not None and math.isfinite(float(value)) and float(value) > 0:
+                hashrate_present = True
+                break
+        except (TypeError, ValueError, OverflowError):
+            continue
+    if hashrate_present:
+        return None, "non_live_hashrate_excluded"
+
+    def complete_positive_series(values):
+        if not isinstance(values, (list, tuple)) or not values:
+            return False
+        try:
+            return all(value is not None and math.isfinite(float(value)) and float(value) > 0
+                       for value in values)
+        except (TypeError, ValueError, OverflowError):
+            return False
+
+    if complete_positive_series(difficulty):
+        return list(difficulty), "btc_difficulty_proxy"
+    return None, "unavailable"
 def select_btc_network_proxy(rows):
-    """Return a complete BTC network series and its explicit source provenance."""
+    """Extract aligned network inputs and apply the production provenance policy."""
     if not rows:
         return None, "unavailable"
     hashrate = [row.get("network_hashrate") for row in rows]
-    if all(value is not None and math.isfinite(float(value)) and float(value) > 0
-           for value in hashrate):
-        sources = {row.get("network_hashrate_source", "network_hashrate") for row in rows}
-        if sources == {"network_hashrate"}:
-            source = "network_hashrate"
-        elif sources == {"mempool_daily_hashrate_history"}:
-            source = "mempool_daily_hashrate_history"
-        else:
-            source = "mixed_live_and_daily_hashrate_history"
-        return hashrate, source
     difficulty = [row.get("btc_difficulty") for row in rows]
-    if all(value is not None and math.isfinite(float(value)) and float(value) > 0
-           for value in difficulty):
-        return difficulty, "btc_difficulty_proxy"
-    return None, "unavailable"
+    # Missing provenance must never be promoted to a live high-frequency source.
+    sources = [row.get("network_hashrate_source", "unavailable") for row in rows]
+    return _select_btc_network_proxy(hashrate, difficulty, sources)
 
 
 def forecast_release_blockers(pairs, skill, ci, nonnegative, persistence_fallback_pairs,
@@ -645,11 +685,15 @@ def corrected_forecast_weights(values, sample_steps=1, interval_seconds=300.0, l
     """Select same-horizon candidates on horizon-spaced past-only origins and a strict holdout."""
     direct_names = ("recent_mean", "last_value", "trend", "mean_24", "median_24",
                     "seasonal_24h", "seasonal_168h", "ewma_02", "ewma_05")
+    interval = max(1.0, float(interval_seconds))
+    recent_steps = max(2, round(48.0 * 3600.0 / interval))
+    current_network_window = network_values[-recent_steps:] if isinstance(network_values, (list, tuple)) else ()
     exogenous_ready = (
         btc_price_values is not None and network_values is not None
         and len(btc_price_values) == len(values) and len(network_values) == len(values)
         and all(v is not None and math.isfinite(float(v)) and float(v) > 0 for v in btc_price_values)
-        and all(v is not None and math.isfinite(float(v)) and float(v) > 0 for v in network_values)
+        and len(current_network_window) == recent_steps
+        and all(v is not None and math.isfinite(float(v)) and float(v) > 0 for v in current_network_window)
     )
     structural_names = ("btc_price_network_structural", "btc_price_trend_network_hold")
     names = direct_names + (structural_names if exogenous_ready else ())
@@ -659,7 +703,6 @@ def corrected_forecast_weights(values, sample_steps=1, interval_seconds=300.0, l
             diagnostics.clear()
             diagnostics.update({"rejection_reason": reason,
                                 "network_proxy_source": network_source, **values})
-    interval = max(1.0, float(interval_seconds))
     # 48h context is enough for non-seasonal candidates. The weekly seasonal
     # candidate stays equal to persistence until a full 168h window is available.
     minimum_feature_history_steps = max(2, round(48.0 * 3600.0 / interval))
@@ -689,8 +732,15 @@ def corrected_forecast_weights(values, sample_steps=1, interval_seconds=300.0, l
                 candidates["btc_price_trend_network_hold"] = network_hold
         actual = float(values[origin + sample_steps])
         for name in names:
-            if name in candidates:
-                errors[name].append(abs(actual - candidates[name]))
+            # Preserve origin alignment across candidates. A missing or invalid
+            # prediction disqualifies that candidate instead of shifting its
+            # error vector relative to the persistence baseline.
+            prediction = candidates.get(name)
+            errors[name].append(
+                abs(actual - prediction)
+                if prediction is not None and math.isfinite(float(prediction))
+                else float("inf")
+            )
     count = len(errors["last_value"])
     split = int(count * 0.75)
     if split < 24 or count - split < 8:
