@@ -533,3 +533,18 @@ GitHub review lookup returned zero submitted reviews. Independent code review re
 6. Obtain explicit cost approval before enabling paid backup/PITR.
 
 Keep `recommendation_only`, `hardware_write=false`, and `autonomous_control=false`. Do not merge or deploy while any gate remains open; do not activate autonomous trading, wallet or hardware actions.
+
+
+### Runtime incident update — 2027-01-02 08:05 Europe/Vienna
+
+A fresh RailQL review of the production API's HTTP and error logs found a new repeat of the known hardware-route defect. Between 2027-01-01 07:00 UTC and 2027-01-02 07:02 UTC, 12 HTTP 5xx requests were recorded in two six-request bursts (2027-01-01 10:54:54 UTC and 2027-01-02 00:11:52 UTC), from two external client IPs. Each burst included:
+- `GET /api/v1/hardware/adapters` — HTTP 500.
+- `GET /api/v1/hardware/device-profiles` — HTTP 500.
+- `GET /api/v1/market` — HTTP 502 (two requests).
+- `GET /api/v1/models` — HTTP 503 (two requests; guarded fail-closed behavior).
+
+Production API error logs at 2027-01-02 00:11:52 UTC identify `TypeError: list_adapters() missing 2 required positional arguments: 'db' and 'farm_id'` in the `hardware_adapters` handler. This confirms the hardware adapter defect is still live; the guarded model 503s are intentional, while the market 502s require separate investigation. The PR #94 changed-file comparison does not include `backend/app/main.py`, so its current diff does not establish a fix for this runtime hardware defect. Do not describe the defect as fixed or release the branch as a remedy for it.
+
+The fallback monitor logs show repeated PASS executions on 2027-01-02, including 07:00:42 UTC with recommendation-only mode, live collector quality, readiness ready, and collector/market-data ages around 226 seconds. This confirms monitor success at that timestamp, but does not negate the API 5xx incidents above or prove forecast quality.
+
+No runtime configuration or application code was changed in response to these incidents. Treat hardware adapter 500s and market-route 502s as additional release blockers until a code change is made with regression coverage and verified on a current branch head.
