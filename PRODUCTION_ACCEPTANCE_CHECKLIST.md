@@ -485,3 +485,51 @@ The checklist refresh above was committed as `352d1a0ba04a25b4823fc22e1c406d861f
 - Keep `recommendation_only`, `hardware_write=false`, `autonomous_control=false`.
 - Before release: independent review; resolve the live hardware adapter 500 with regression coverage; verify all required SaaS/auth/tenant and email flows; prove recurring backup/PITR and production restore; gather real site-specific revenue/cost evidence; and keep all four empirical forecast horizons blocked until they independently pass the unchanged criteria.
 - No paid Railway backup/PITR feature was enabled. No trade, wallet, dispatch or hardware write was performed.
+
+
+## Daily verification — 2027-01-02 08:02 Europe/Vienna
+
+**Decision: HOLD — no production release approval.** This section records only evidence freshly rechecked on this run. PR #94 remains open, draft and unmerged. Exact head at check: `42484ca02dde0ca11f65fded526bff086c37b3fc`; base/main: `63966cd6796c3f6d9fe410b590fc7fec4e3bb3e2` (98 commits ahead, 0 behind). Railway API is still deployed from `main` at `63966cd...`; PR #94 is not deployed.
+
+### GitHub checks and review
+
+All five workflows completed successfully on the exact PR head `42484ca02dde0ca11f65fded526bff086c37b3fc`:
+- Economic Validation `53190365506` — success; artifact `18421946254`.
+- Browser Smoke `53190365475` — success.
+- Isolated PostgreSQL Recovery `53190365445` — success (isolated test recovery, not a production-data restore).
+- CodeQL `53190365511` — success.
+- SYNPORA CI `53190365483` — success.
+
+GitHub review lookup returned zero submitted reviews. Independent code review remains outstanding. Workflow success is not a forecast or production-release pass.
+
+### Economic Validation — artifact generated 2027-01-01 19:48:52 UTC
+
+- 10,000 observations received; 1,224 rejected/duplicate; 8,776 usable external observations. Median interval 12.03 minutes; p90 15.07 minutes. Last observation timestamp 2027-01-01 19:31:10 UTC.
+- Network hashrate history: 365 daily points and 2,797 backfilled observations, aligned to the latest completed daily bucket (maximum age 36h, no look-ahead). These are daily historical values, not intraday live measurements.
+- Joint production-corrected non-overlapping OOS (same result across all four illustrative tariff scenarios):
+  - 1h: 19 genuine pairs; MAE skill +72.9815%; 1,596 persistence fallback pairs; no confidence interval (0 bootstrap replicates).
+  - 6h: 5 genuine pairs; MAE skill −3,777.0852%; 277 persistence fallback pairs; no confidence interval.
+  - 24h: 1 genuine pair; MAE skill −11,194.1087%; 71 persistence fallback pairs; no confidence interval.
+  - 72h: 0 genuine pairs; skill unavailable; 24 persistence fallback pairs.
+- Every horizon remains ineligible. BTC 1h independent diagnostic: 66 pairs, −17.8616% skill, lower 95% bound −70.497%; AI Compute 1h diagnostic: 510 pairs, +43.0937%, lower 95% bound +30.6879% (this does not validate the joint selector). AI Compute 6h remains −154.243% over 148 pairs.
+- Investment readiness remains `not_investment_validated`. Real GPU bookings/settled payouts, BTC pool settlements/fees, metered electricity/export settlements, hardware purchase/installation/financing, and actual operating costs remain absent. Capex/tariff/utilization and export assumptions are illustrative, not verified cashflows or site quotes.
+
+### Railway production — current inventory and deployment comparison
+
+- Railway production environment inventory returned three live services, no staged changes, and no pending work. Environment status summary: 3 services, 0 services with issues, 0 failures.
+- API service `synpora`: live, one replica, source `main`, latest deployment `7d5bc66c-fed6-4259-bca6-bdc79462501e`, status SUCCESS, created 2026-11-22 09:13:34 UTC. Deployment metadata identifies commit `63966cd6796c3f6d9fe410b590fc7fec4e3bb3e2`. Custom domain `synpora.com` and Railway service domain are configured.
+- PostgreSQL: live, one replica; persistent volume `postgres-volume` is 500 MB and mounted at `/var/lib/postgresql/data`.
+- Fallback monitor: live; cron schedule `*/5 * * * *`; latest deployment status SUCCESS (2027-01-01 15:35:17 UTC). Its configured monitor asserts recommendation-only mode, disabled hardware/autonomous control, collector freshness and external market-data freshness. This configuration is not itself proof of a successful current cron execution; this run did not retrieve a fresh runtime log tail.
+- Backup inventory: one manual backup `Pre-Security-Patch Backup`, created 2026-12-13, size 136 MB, expiry 2027-01-12; no recurring backup schedules returned. PITR and a production-data restore remain unverified. The isolated GitHub recovery workflow does not close this production gate.
+- No production deployment, rollback, configuration change or paid infrastructure change was performed.
+
+### Mandatory blockers and safeguards — unchanged
+
+1. Independent review of PR #94; resolve findings and rerun checks on the final head.
+2. Every required forecast horizon must independently meet the existing minimum of 100 genuine non-overlapping OOS pairs, at least 5% MAE skill over persistence, positive lower 95% confidence bound, no persistence fallback, and no negative/unavailable strategy result.
+3. Prove sustained provenance-verified hash-rate collection, not merely daily backfilled history or a single fresh snapshot.
+4. Verify actual email receipt and one-time verification, tenant isolation, durable persistence/restart recovery, recurring backups/PITR and production-data restoration.
+5. Supply real GPU/BTC settlements and actual site-specific energy, export, capex/financing and operating-cost evidence.
+6. Obtain explicit cost approval before enabling paid backup/PITR.
+
+Keep `recommendation_only`, `hardware_write=false`, and `autonomous_control=false`. Do not merge or deploy while any gate remains open; do not activate autonomous trading, wallet or hardware actions.
